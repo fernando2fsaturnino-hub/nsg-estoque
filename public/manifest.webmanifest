@@ -1,0 +1,22 @@
+{
+ "name": "Fazenda Nossa Senhora das Graças – Estoque",
+ "short_name": "NSG Estoque",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#ffffff",
+ "theme_color": "#1f5d1f",
+ "lang": "pt-BR",
+ "icons": [
+  {
+   "src": "icone-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icone-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}

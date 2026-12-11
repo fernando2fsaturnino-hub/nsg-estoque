@@ -20,6 +20,7 @@ const numVer = (v) => String(v || '').replace(/^v/, '').split('.').map((x) => pa
 const maisNova = (a, b) => { const x = numVer(a), y = numVer(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 let ultimaChecagem = 0;
 async function checarAtualizacao(manual = false) {
+  if (!ehApp()) { if (manual) { toast('Versão web: atualizando...'); setTimeout(() => location.reload(), 600); } return; }
   if (!manual && Date.now() - ultimaChecagem < 30 * 60 * 1000) return;
   ultimaChecagem = Date.now();
   try {
@@ -100,6 +101,7 @@ function telaLogin(erro = '') {
       <button class="btn primario" type="submit">Entrar</button>
       <button class="btn link" type="button" id="esqueci">Esqueci minha senha</button>
     </form>
+    ${/iphone|ipad|ipod/i.test(navigator.userAgent) && !navigator.standalone ? `<div class="dica-ios">📲 <b>Para instalar no iPhone:</b> no Safari, toque em <b>Compartilhar</b> (quadrado com seta ↑) → <b>Adicionar à Tela de Início</b> → <b>Adicionar</b>.</div>` : ''}
     <div class="rodape"><span>Assistência técnica</span><img src="./logo-agrosatur.png" class="login-logo" alt="AgroSatur Consultoria"><span>${esc(FAZENDA.local)}</span></div>
   </div>`;
   document.getElementById('fLogin').onsubmit = async (e) => {

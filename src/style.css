@@ -141,3 +141,5 @@ dt { color: var(--cinza); } dd { margin: 0; }
 /* atualização */
 .faixa-atualizacao { position: sticky; top: 60px; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #fff3cd; color: #6b4e00; padding: 10px 14px; font-size: 14px; font-weight: 600; }
 .faixa-atualizacao button { border: 0; background: var(--verde); color: #fff; padding: 8px 14px; border-radius: 10px; font-weight: 700; }
+
+.dica-ios { margin-top: 18px; background: #eef7e8; border-radius: 12px; padding: 12px; font-size: 13px; text-align: left; color: var(--texto); }
