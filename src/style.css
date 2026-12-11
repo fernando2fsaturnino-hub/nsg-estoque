@@ -137,3 +137,7 @@ dt { color: var(--cinza); } dd { margin: 0; }
 .card.destaque { border: 2px solid #ffd54f; }
 .acoes { display: flex; gap: 4px; align-items: center; }
 .perigo-btn { color: #c62828; border-color: #f3c7c3; }
+
+/* atualização */
+.faixa-atualizacao { position: sticky; top: 60px; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #fff3cd; color: #6b4e00; padding: 10px 14px; font-size: 14px; font-weight: 600; }
+.faixa-atualizacao button { border: 0; background: var(--verde); color: #fff; padding: 8px 14px; border-radius: 10px; font-weight: 700; }

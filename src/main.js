@@ -12,6 +12,33 @@ import {
 import { firebaseConfig, FAZENDA, ADMIN_EMAIL } from './config.js';
 import DADOS from './dados-iniciais.js';
 
+// ---------------- Atualização do aplicativo ----------------
+const VERSAO = __VERSAO__;
+const REPO = 'fernando2fsaturnino-hub/nsg-estoque';
+const ehApp = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const numVer = (v) => String(v || '').replace(/^v/, '').split('.').map((x) => parseInt(x) || 0);
+const maisNova = (a, b) => { const x = numVer(a), y = numVer(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+let ultimaChecagem = 0;
+async function checarAtualizacao(manual = false) {
+  if (!manual && Date.now() - ultimaChecagem < 30 * 60 * 1000) return;
+  ultimaChecagem = Date.now();
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store' });
+    if (!r.ok) { if (manual) toast('Não foi possível verificar agora', 'erro'); return; }
+    const j = await r.json();
+    const apk = (j.assets || []).find((a) => a.name.endsWith('.apk'));
+    if (apk && VERSAO !== 'dev' && maisNova(j.tag_name, VERSAO)) {
+      S.atualizacao = { versao: j.tag_name.replace(/^v/, ''), url: apk.browser_download_url };
+      agendarRender();
+    } else { S.atualizacao = null; if (manual) toast('Você já está na versão mais nova (' + VERSAO + ')'); }
+  } catch { if (manual) toast('Sem internet para verificar atualização', 'erro'); }
+}
+function baixarAtualizacao() {
+  if (!S.atualizacao) return;
+  toast('Baixando a nova versão... ao terminar, toque no arquivo para instalar');
+  window.location.href = S.atualizacao.url;
+}
+
 // ---------------- Firebase ----------------
 const fbApp = initializeApp(firebaseConfig);
 const db = initializeFirestore(fbApp, {
@@ -25,7 +52,7 @@ const S = {
   produtos: [], lotes: [], movs: [], aplic: [], comb: [],
   maquinas: [], talhoes: [], usuarios: [], pend: [], tanque: null,
   tela: 'inicio', filtroSeg: 'Todos', busca: '', online: navigator.onLine,
-  pendentes: false, carregado: false
+  pendentes: false, carregado: false, atualizacao: null
 };
 let unsubs = [];
 
@@ -116,6 +143,7 @@ onAuthStateChanged(auth, async (u) => {
     }
   }
   iniciarDados();
+  checarAtualizacao();
 });
 
 // ---------------- Dados em tempo real ----------------
@@ -165,6 +193,7 @@ function render() {
       <div><b>${esc(FAZENDA.nome)}</b><small>Estoque · ${esc(S.nomeUsuario)}</small></div>
       <span class="status ${S.online ? (S.pendentes ? 'pend' : 'on') : 'off'}">${S.online ? (S.pendentes ? 'Sincronizando' : 'Online') : 'Offline'}</span>
     </header>
+    ${S.atualizacao ? `<div class="faixa-atualizacao"><span>🔔 Nova versão ${esc(S.atualizacao.versao)} disponível</span><button data-acao="atualizar">Atualizar</button></div>` : ''}
     <main id="conteudo">${(telas[S.tela] || telaInicio)()}</main>
     <nav class="abas">${ABAS.map(([k, t, i]) => `<button data-aba="${k}" class="${S.tela === k || (k === 'mais' && ['vencimentos', 'historico', 'usuarios', 'cadastros'].includes(S.tela)) ? 'ativa' : ''}"><span>${i}</span>${t}</button>`).join('')}</nav>`;
   ligarEventos();
@@ -282,7 +311,7 @@ function telaMais() {
     ${isAdmin() ? '<button data-ir="cadastros">🗂️ Talhões e máquinas</button><button data-ir="usuarios">👥 Usuários e permissões</button>' : ''}
     <button data-acao="sair">🚪 Sair (${esc(S.user.email)})</button>
   </div>
-  <div class="card sobre"><img src="./logo-fazenda.png" class="sobre-fazenda" alt=""><img src="./logo-agrosatur.png" alt="AgroSatur"><p><b>${esc(FAZENDA.nome)}</b><br>${esc(FAZENDA.local)} · Proprietário: ${esc(FAZENDA.proprietario)}<br>Responsável técnico: ${esc(FAZENDA.responsavel)}</p><small class="cinza-txt">Versão 1.0 · funciona sem internet e sincroniza sozinho</small></div>`;
+  <div class="card sobre"><img src="./logo-fazenda.png" class="sobre-fazenda" alt=""><img src="./logo-agrosatur.png" alt="AgroSatur"><p><b>${esc(FAZENDA.nome)}</b><br>${esc(FAZENDA.local)} · Proprietário: ${esc(FAZENDA.proprietario)}<br>Responsável técnico: ${esc(FAZENDA.responsavel)}</p><small class="cinza-txt">Versão ${esc(VERSAO)} · funciona sem internet e sincroniza sozinho</small><br><button class="mini" data-acao="checar-versao">Verificar atualização</button></div>`;
 }
 function telaVencimentos() {
   const ls = [...S.lotes].sort((a, b) => (a.validade || '9999').localeCompare(b.validade || '9999'));
@@ -649,6 +678,7 @@ function ligarEventos() {
   const acoes = {
     'importar': importar, 'nova-aplicacao': formAplicacao, 'nova-saida': () => formMovimento('saida'), 'nova-entrada': () => formMovimento('entrada'),
     'abastecer': () => formCombustivel('abastecimento'), 'entrada-diesel': () => formCombustivel('entrada'), 'config-tanque': formTanque,
+    'atualizar': baixarAtualizacao, 'checar-versao': () => checarAtualizacao(true),
     'novo-produto': () => formProduto(), 'novo-lote': formLote, 'sair': () => confirm('Sair do aplicativo?') && signOut(auth)
   };
   $app.querySelectorAll('[data-acao]').forEach((b) => b.onclick = () => acoes[b.dataset.acao]?.());
@@ -664,6 +694,7 @@ function ligarEventos() {
 
 // botão voltar do Android
 import('@capacitor/app').then(({ App }) => {
+  App.addListener('resume', () => { if (S.user) checarAtualizacao(); });
   App.addListener('backButton', () => {
     const md = document.querySelector('.modal');
     if (md) { md.remove(); document.body.classList.remove('travado'); render(); return; }

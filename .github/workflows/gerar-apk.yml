@@ -30,6 +30,8 @@ jobs:
         run: npm ci
 
       - name: Montar o aplicativo
+        env:
+          VERSAO: 1.0.${{ github.run_number }}
         run: npm run build
 
       - name: Criar projeto Android
@@ -41,6 +43,8 @@ jobs:
           cp android-res/values/ic_launcher_background.xml android/app/src/main/res/values/
           find android/app/src/main/res -name 'splash.png' -exec cp android-res/splash.png {} \;
           sed -i 's/minifyEnabled true/minifyEnabled false/' android/app/build.gradle
+          sed -i 's/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName "1.0"/versionName "1.0.${{ github.run_number }}"/' android/app/build.gradle
+          grep -n 'versionCode\|versionName' android/app/build.gradle
           npx cap sync android
 
       - name: Compilar APK
