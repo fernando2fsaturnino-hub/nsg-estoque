@@ -19,17 +19,29 @@ const ehApp = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && 
 const numVer = (v) => String(v || '').replace(/^v/, '').split('.').map((x) => parseInt(x) || 0);
 const maisNova = (a, b) => { const x = numVer(a), y = numVer(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 let ultimaChecagem = 0;
+// Onde o app procura a versão nova: primeiro no site da fazenda (Firebase Hosting),
+// que funciona com o código no GitHub privado; o GitHub fica só como reserva.
+const SITE = 'https://nsg-estoque.web.app';
+async function buscarUltimaVersao() {
+  try {
+    const r = await fetch(SITE + '/versao.json?t=' + Date.now(), { cache: 'no-store' });
+    if (r.ok) { const j = await r.json(); if (j.versao && j.apk) return { tag: 'v' + j.versao, url: j.apk }; }
+  } catch {}
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store' });
+    if (r.ok) { const j = await r.json(); const apk = (j.assets || []).find((a) => a.name.endsWith('.apk')); if (apk) return { tag: j.tag_name, url: apk.browser_download_url }; }
+  } catch {}
+  return null;
+}
 async function checarAtualizacao(manual = false) {
   if (!ehApp()) { if (manual) { toast('Versão web: atualizando...'); setTimeout(() => location.reload(), 600); } return; }
   if (!manual && Date.now() - ultimaChecagem < 30 * 60 * 1000) return;
   ultimaChecagem = Date.now();
   try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store' });
-    if (!r.ok) { if (manual) toast('Não foi possível verificar agora', 'erro'); return; }
-    const j = await r.json();
-    const apk = (j.assets || []).find((a) => a.name.endsWith('.apk'));
-    if (apk && VERSAO !== 'dev' && maisNova(j.tag_name, VERSAO)) {
-      S.atualizacao = { versao: j.tag_name.replace(/^v/, ''), url: apk.browser_download_url };
+    const ult = await buscarUltimaVersao();
+    if (!ult) { if (manual) toast('Não foi possível verificar agora', 'erro'); return; }
+    if (VERSAO !== 'dev' && maisNova(ult.tag, VERSAO)) {
+      S.atualizacao = { versao: ult.tag.replace(/^v/, ''), url: ult.url };
       agendarRender();
     } else { S.atualizacao = null; if (manual) toast('Você já está na versão mais nova (' + VERSAO + ')'); }
   } catch { if (manual) toast('Sem internet para verificar atualização', 'erro'); }
