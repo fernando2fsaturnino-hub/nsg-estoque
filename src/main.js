@@ -64,8 +64,7 @@ function gravar(batch, msg) {
 function telaLogin(erro = '') {
   $app.innerHTML = `
   <div class="login">
-    <img src="./logo-agrosatur.png" class="login-logo" alt="AgroSatur">
-    <h1>${esc(FAZENDA.nome)}</h1>
+    <img src="./logo-fazenda.png" class="login-fazenda" alt="${esc(FAZENDA.nome)}">
     <h2>Controle de Estoque</h2>
     <form id="fLogin">
       <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
@@ -74,7 +73,7 @@ function telaLogin(erro = '') {
       <button class="btn primario" type="submit">Entrar</button>
       <button class="btn link" type="button" id="esqueci">Esqueci minha senha</button>
     </form>
-    <p class="rodape">${esc(FAZENDA.local)} · AgroSatur Consultoria</p>
+    <div class="rodape"><span>Assistência técnica</span><img src="./logo-agrosatur.png" class="login-logo" alt="AgroSatur Consultoria"><span>${esc(FAZENDA.local)}</span></div>
   </div>`;
   document.getElementById('fLogin').onsubmit = async (e) => {
     e.preventDefault();
@@ -104,7 +103,7 @@ onAuthStateChanged(auth, async (u) => {
     try {
       const d = await getDoc(doc(db, 'usuarios', email));
       if (!d.exists()) {
-        $app.innerHTML = `<div class="login"><img src="./logo-agrosatur.png" class="login-logo"><h2>Acesso ainda não liberado</h2>
+        $app.innerHTML = `<div class="login"><img src="./logo-fazenda.png" class="login-fazenda"><h2>Acesso ainda não liberado</h2>
           <p>O login <b>${esc(email)}</b> existe, mas ainda não foi cadastrado no aplicativo. Peça ao administrador para liberar seu acesso em <i>Mais → Usuários</i>.</p>
           <button class="btn" id="sair">Sair</button></div>`;
         document.getElementById('sair').onclick = () => signOut(auth);
@@ -162,7 +161,7 @@ function render() {
   const telas = { inicio: telaInicio, estoque: telaEstoque, aplicacoes: telaAplicacoes, combustivel: telaCombustivel, mais: telaMais, vencimentos: telaVencimentos, historico: telaHistorico, usuarios: telaUsuarios, cadastros: telaCadastros };
   $app.innerHTML = `
     <header class="topo">
-      <img src="./icone.png" alt="">
+      <img src="./emblema-fazenda.png" alt="">
       <div><b>${esc(FAZENDA.nome)}</b><small>Estoque · ${esc(S.nomeUsuario)}</small></div>
       <span class="status ${S.online ? (S.pendentes ? 'pend' : 'on') : 'off'}">${S.online ? (S.pendentes ? 'Sincronizando' : 'Online') : 'Offline'}</span>
     </header>
@@ -283,7 +282,7 @@ function telaMais() {
     ${isAdmin() ? '<button data-ir="cadastros">🗂️ Talhões e máquinas</button><button data-ir="usuarios">👥 Usuários e permissões</button>' : ''}
     <button data-acao="sair">🚪 Sair (${esc(S.user.email)})</button>
   </div>
-  <div class="card sobre"><img src="./logo-agrosatur.png" alt="AgroSatur"><p><b>${esc(FAZENDA.nome)}</b><br>${esc(FAZENDA.local)} · Proprietário: ${esc(FAZENDA.proprietario)}<br>Responsável técnico: ${esc(FAZENDA.responsavel)}</p><small class="cinza-txt">Versão 1.0 · funciona sem internet e sincroniza sozinho</small></div>`;
+  <div class="card sobre"><img src="./logo-fazenda.png" class="sobre-fazenda" alt=""><img src="./logo-agrosatur.png" alt="AgroSatur"><p><b>${esc(FAZENDA.nome)}</b><br>${esc(FAZENDA.local)} · Proprietário: ${esc(FAZENDA.proprietario)}<br>Responsável técnico: ${esc(FAZENDA.responsavel)}</p><small class="cinza-txt">Versão 1.0 · funciona sem internet e sincroniza sozinho</small></div>`;
 }
 function telaVencimentos() {
   const ls = [...S.lotes].sort((a, b) => (a.validade || '9999').localeCompare(b.validade || '9999'));
