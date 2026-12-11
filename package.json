@@ -1,0 +1,20 @@
+{
+  "name": "nsg-estoque",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.1.1",
+    "firebase": "^13.5.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.1",
+    "vite": "^8.4.2"
+  }
+}

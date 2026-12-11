@@ -1,0 +1,21 @@
+// ===== Configuração da fazenda =====
+// Para levar o app para outra fazenda, troque só este arquivo (e os dados iniciais).
+
+export const firebaseConfig = {
+  apiKey: "AIzaSyDs3Evy-CN0vVQg7C3ovUpmvMNjYcqImJA",
+  authDomain: "nsg-estoque.firebaseapp.com",
+  projectId: "nsg-estoque",
+  storageBucket: "nsg-estoque.firebasestorage.app",
+  messagingSenderId: "16667622515",
+  appId: "1:16667622515:web:02a4087e41a37954873e06"
+};
+
+export const FAZENDA = {
+  nome: "Fazenda Nossa Senhora das Graças",
+  local: "Goianorte – TO",
+  proprietario: "Alexandre José Milane",
+  responsavel: "Eng. Agr. Fernando Ferreira Saturnino – AgroSatur Consultoria"
+};
+
+// E-mail do administrador principal (tem acesso total e cadastra os demais usuários)
+export const ADMIN_EMAIL = "agrosaturconsultoria@gmail.com";

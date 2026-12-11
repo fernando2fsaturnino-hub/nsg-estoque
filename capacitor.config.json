@@ -1,0 +1,6 @@
+{
+  "appId": "br.com.agrosatur.nsgestoque",
+  "appName": "Fazenda Nossa Senhora das Graças - Estoque",
+  "webDir": "dist",
+  "android": { "allowMixedContent": false }
+}
