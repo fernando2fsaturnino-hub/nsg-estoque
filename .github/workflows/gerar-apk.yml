@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -53,7 +56,15 @@ jobs:
           "$BT/apksigner" sign --ks assinatura.keystore --ks-pass pass:agrosatur123 --key-pass pass:agrosatur123 --ks-key-alias nsgestoque --out NSG-Estoque.apk alinhado.apk
 
       - name: Disponibilizar APK para download
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: NSG-Estoque-APK
           path: NSG-Estoque.apk
+
+      - name: Publicar na página de download (Releases)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" NSG-Estoque.apk \
+            --title "NSG Estoque – versão 1.0.${{ github.run_number }}" \
+            --notes "Baixe o arquivo NSG-Estoque.apk abaixo e envie para o celular." --latest
