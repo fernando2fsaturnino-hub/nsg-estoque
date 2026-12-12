@@ -87,11 +87,11 @@ jobs:
             --title "NSG Estoque – versão 1.0.${{ github.run_number }}" \
             --notes "Baixe o arquivo NSG-Estoque.apk abaixo e envie para o celular." --latest
 
-      - name: Preparar site da fazenda (versão web, APK e aviso de versão)
+      - name: Preparar site da fazenda (versão web e aviso de versão)
         run: |
-          mkdir -p dist/download
-          cp NSG-Estoque.apk dist/download/NSG-Estoque.apk
-          echo '{"versao": "1.0.${{ github.run_number }}", "apk": "https://nsg-estoque.web.app/download/NSG-Estoque.apk"}' > dist/versao.json
+          # O plano gratuito (Spark) do Firebase não aceita arquivos .apk no site;
+          # o APK fica na página de Releases do GitHub.
+          echo '{"versao": "1.0.${{ github.run_number }}", "apk": "https://github.com/${{ github.repository }}/releases/download/v1.0.${{ github.run_number }}/NSG-Estoque.apk"}' > dist/versao.json
           cat dist/versao.json
 
       - name: Publicar no Firebase Hosting

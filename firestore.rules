@@ -1,5 +1,5 @@
 rules_version = '2';
-// Regras de segurança – NSG Estoque (AgroSatur)
+// Regras de segurança – Alvorada Estoque (AgroSatur)
 // Cole este texto em Firebase > Firestore Database > Regras > Publicar
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -12,14 +12,27 @@ service cloud.firestore {
     function admin() { return dono() || (temCadastro() && cadastro().papel == 'admin'); }
     function lanca() { return admin() || (temCadastro() && cadastro().papel == 'lanca'); }
     function consulta() { return lanca() || (temCadastro() && cadastro().papel == 'consulta'); }
+    // Valores e vencimentos: só o administrador principal e quem ele marcar como "financeiro"
+    function financeiro() { return dono() || (temCadastro() && cadastro().get('financeiro', false) == true); }
 
     match /usuarios/{e} {
       allow read: if logado() && (admin() || e == email());
-      allow write: if admin();
+      // só o administrador principal libera (ou retira) a permissão de ver valores
+      allow create, update: if dono() || (admin() && request.resource.data.get('financeiro', false) == false
+                                          && (resource == null || resource.data.get('financeiro', false) == false));
+      allow delete: if dono() || (admin() && resource.data.get('financeiro', false) == false);
+    }
+    match /notas/{id} {
+      allow read, create, update: if financeiro();
+      allow delete: if financeiro() && admin();
+    }
+    match /precos/{id} {
+      allow read, write: if financeiro();
     }
     match /produtos/{id} {
       allow read: if consulta();
-      allow create, delete: if admin();
+      allow create: if admin() || (lanca() && request.resource.data.qtd == 0);
+      allow delete: if admin();
       allow update: if admin() ||
         (lanca() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['qtd', 'atualizadoEm']));
     }
@@ -48,6 +61,16 @@ service cloud.firestore {
       allow update, delete: if admin();
     }
     match /fotos/{id} {
+      allow read: if consulta();
+      allow create: if lanca();
+      allow delete: if admin();
+    }
+    match /operacoes/{id} {
+      allow read: if consulta();
+      allow create, update: if lanca();
+      allow delete: if admin();
+    }
+    match /solicitacoes/{id} {
       allow read: if consulta();
       allow create: if lanca();
       allow delete: if admin();
