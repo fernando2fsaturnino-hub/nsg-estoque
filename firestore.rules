@@ -1,5 +1,5 @@
 rules_version = '2';
-// Regras de segurança – Alvorada Estoque (AgroSatur)
+// Regras de segurança – NSG Estoque (AgroSatur)
 // Cole este texto em Firebase > Firestore Database > Regras > Publicar
 service cloud.firestore {
   match /databases/{database}/documents {
