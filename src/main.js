@@ -1243,7 +1243,8 @@ function formTanque() {
 function formProduto(p = null, pre = null) {
   const v = p || pre || {};
   const { form, fechar } = modal(p ? 'Editar produto' : pre?.titulo || 'Cadastrar produto', `
-    ${!p && !pre?.lido ? '<button type="button" class="btn largo" data-cad-foto>🤖 Preencher pela foto (rótulo, bula, galão ou nota)</button>' : ''}
+    ${!p && !pre?.lido ? `<div class="modo cad-modo"><button type="button" class="ativo" data-cad-digitar>⌨️ Digitar</button><label class="btn" style="margin:0">📷 Pela foto da bula / rótulo<input type="file" accept="image/*" data-cad-arq hidden></label></div>
+      <p class="cinza-txt cad-dica">Tire a foto da <b>bula, do rótulo do galão ou da nota</b>: o app preenche nome, marca, segmento, unidade, embalagem, princípio ativo e dose. Você confere antes de salvar.</p>` : ''}
     ${pre?.lido ? '<p class="aviso-ia">🤖 Dados lidos da foto. <b>Confira antes de salvar.</b></p>' : ''}
     <label>Nome comercial<input name="nome" value="${esc(v.nome || '')}" required></label>
     <div class="dupla"><label>Segmento<select name="segmento">${SEGMENTOS.map((s) => `<option ${v.segmento === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
@@ -1267,8 +1268,31 @@ function formProduto(p = null, pre = null) {
     }
     gravar(b, 'Produto salvo');
   });
-  const cf = form.querySelector('[data-cad-foto]');
-  if (cf) cf.onclick = () => { if (pre?.depois) return toast('Use a foto da nota já lida ou preencha à mão', 'erro'); fechar(); leitorFoto('produto'); };
+  const arq = form.querySelector('[data-cad-arq]');
+  if (arq) arq.onchange = async () => {
+    const f = arq.files[0]; if (!f) return;
+    if (!S.online) return toast('Sem internet para ler a foto. Preencha à mão.', 'erro');
+    const espera = document.createElement('div'); espera.className = 'modal';
+    espera.innerHTML = '<div class="sheet"><h3>🤖 Lendo a foto...</h3><p class="cinza-txt">Leva de 10 a 40 segundos.</p><div class="carregando"></div></div>';
+    document.body.appendChild(espera);
+    try {
+      const grande = await fotoParaLeitura(f);
+      const r = await lerFoto(fbApp, grande, 'produto', ctxLeitura());
+      espera.remove();
+      const x = (r.produtos || [])[0];
+      if (!x) return toast('Não identifiquei o produto na foto. Preencha à mão.', 'erro');
+      const ja = prodPorId(x.jaCadastradoId);
+      if (ja && !confirm(`Parece que "${ja.nome}" já está cadastrado. Cadastrar mesmo assim?`)) return;
+      const set = (n, v) => { if (v !== undefined && v !== null && v !== '' && form[n]) form[n].value = v; };
+      set('nome', x.nome); set('marca', x.marca); set('ativo', x.ativo); set('dose', x.dose); set('obs', x.obs);
+      if (SEGMENTOS.includes(x.segmento)) form.segmento.value = x.segmento;
+      if (['L', 'kg', 'doses'].includes(x.unid)) form.unid.value = x.unid;
+      if (Number(x.emb) > 0) form.emb.value = numBR(x.emb);
+      if (!form.querySelector('.aviso-ia')) form.insertAdjacentHTML('afterbegin', '<p class="aviso-ia">🤖 Dados lidos da foto. <b>Confira antes de salvar.</b></p>');
+      toast('Campos preenchidos pela foto');
+    } catch (e) { espera.remove(); avisoErroLeitura(e, 'produto'); }
+    arq.value = '';
+  };
 }
 
 function revisarProdutos(lista, extra) {

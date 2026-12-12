@@ -62,11 +62,11 @@ ${catalogo(ctx.produtos)}`;
 function promptProduto(ctx) {
   return `Você lê fotos de RÓTULOS, BULAS, GALÕES/EMBALAGENS ou NOTAS FISCAIS de insumos agrícolas no Brasil, para CADASTRAR produtos.
 Responda SOMENTE com um JSON válido, sem texto antes ou depois, neste formato:
-{"produtos":[{"nome":"nome comercial curto (ex.: Fox Xpro, Roundup WG)","marca":"fabricante","segmento":"um destes: ${ctx.segmentos.join(', ')}","unid":"L, kg ou doses","emb":número do volume/peso da embalagem em L ou kg ou null,"ativo":"princípio(s) ativo(s) com concentração, ou garantias do fertilizante","dose":"dose recomendada para soja/milho se aparecer, ex. 0,4 L/ha","jaCadastradoId":"id do catálogo se esse produto já existir, ou null"}]}
+{"produtos":[{"nome":"nome comercial curto (ex.: Fox Xpro, Roundup WG)","marca":"fabricante","segmento":"um destes: ${ctx.segmentos.join(', ')}","unid":"L, kg ou doses","emb":número do volume/peso da embalagem em L ou kg ou null,"ativo":"princípio(s) ativo(s) com concentração, ou garantias do fertilizante","dose":"dose recomendada para soja e milho (e alvo principal) se aparecer na bula, ex. Soja: 0,4–0,6 L/ha (ferrugem)","obs":"classe/grupo químico, nº de registro MAPA, intervalo de segurança e reentrada, se aparecerem","jaCadastradoId":"id do catálogo se esse produto já existir, ou null"}]}
 
 Regras:
 - Líquidos em L; sólidos (pó, grânulos, WG, sementes de cobertura) em kg; inoculantes/biológicos vendidos em doses: "doses".
-- Uma nota fiscal pode ter vários produtos: um item para cada.
+- Uma nota fiscal pode ter vários produtos: um item para cada. Bula ou rótulo: normalmente um produto só.
 - Não invente: o que não estiver legível fica vazio ou null.
 
 CATÁLOGO JÁ CADASTRADO (id | nome | unidade | marca | ativo):
