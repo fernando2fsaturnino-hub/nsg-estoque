@@ -13,6 +13,8 @@ import { firebaseConfig, FAZENDA, ADMIN_EMAIL } from './config.js';
 import DADOS from './dados-iniciais.js';
 import { gerarPDF, gerarCSV } from './relatorios.js';
 import { lerFoto, fotoParaLeitura, mensagemErro } from './leitura.js';
+import { recortarFoto } from './recorte.js';
+import { CATALOGO } from './catalogo.js';
 
 // ---------------- Atualização do aplicativo ----------------
 const VERSAO = __VERSAO__;
@@ -667,11 +669,20 @@ function blocoFoto() {
       <label class="btn">🖼️ Galeria<input type="file" accept="image/*" data-foto hidden></label></div>
     <img class="foto-prev" hidden alt=""></div>`;
 }
+function botaoRecorte(img, fn) {
+  let b = img.nextElementSibling;
+  if (!b || !b.matches('[data-recortar]')) { img.insertAdjacentHTML('afterend', '<button type="button" class="btn mini-btn" data-recortar>✂️ Recortar a foto (só o trecho que importa)</button>'); b = img.nextElementSibling; }
+  b.onclick = fn;
+}
 function ligarFoto(form, estado) {
+  const mostrar = async (f) => {
+    estado.arquivo = f; estado.foto = await comprimirFoto(f);
+    const im = form.querySelector('.foto-prev'); im.src = estado.foto; im.hidden = false;
+    botaoRecorte(im, async () => { const c = await recortarFoto(estado.arquivo); if (c && c !== estado.arquivo) mostrar(c); });
+  };
   form.querySelectorAll('[data-foto]').forEach((inp) => inp.onchange = async () => {
     const f = inp.files[0]; if (!f) return;
-    try { estado.arquivo = f; estado.foto = await comprimirFoto(f); const im = form.querySelector('.foto-prev'); im.src = estado.foto; im.hidden = false; }
-    catch { toast('Não foi possível ler a foto', 'erro'); }
+    try { await mostrar(f); } catch { toast('Não foi possível ler a foto', 'erro'); }
   });
 }
 function salvarFoto(b, dataUrl, info) {
@@ -870,8 +881,9 @@ function formAplicacao(pre = null) {
   if (lc) lc.onclick = () => { fechar(); leitorFoto('caderno'); };
   const lco = form.querySelector('[data-ler-cad-op]');
   if (lco) lco.onchange = async () => {
-    const f = lco.files[0]; if (!f) return;
+    let f = lco.files[0]; if (!f) return;
     if (!S.online) return toast('Sem internet para ler a foto', 'erro');
+    f = await recortarFoto(f, { titulo: '✂️ Recortar a página do caderno' }); if (!f) { lco.value = ''; return; }
     const peq = await comprimirFoto(f); const grande = await fotoParaLeitura(f).catch(() => peq);
     const o = S.oper.find((x) => x.id === pre.operacaoId) || {};
     fechar(); executarLeitura('caderno', grande, peq, { operacao: { ...o, id: pre.operacaoId } });
@@ -1084,8 +1096,12 @@ function blocoFotoCaderno() {
 function ligarFotoCaderno(form, estado) {
   form.querySelectorAll('[data-foto-cad]').forEach((inp) => inp.onchange = async () => {
     const f = inp.files[0]; if (!f) return;
-    try { estado.arqCad = f; estado.fotoCad = await comprimirFoto(f); const im = form.querySelector('.foto-prev-cad'); im.src = estado.fotoCad; im.hidden = false; }
-    catch { toast('Não foi possível ler a foto', 'erro'); }
+    const mostrar = async (arq) => {
+      estado.arqCad = arq; estado.fotoCad = await comprimirFoto(arq);
+      const im = form.querySelector('.foto-prev-cad'); im.src = estado.fotoCad; im.hidden = false;
+      botaoRecorte(im, async () => { const c = await recortarFoto(estado.arqCad); if (c && c !== estado.arqCad) mostrar(c); });
+    };
+    try { await mostrar(f); } catch { toast('Não foi possível ler a foto', 'erro'); }
   });
 }
 function blocoFotoCamera() {
@@ -1244,7 +1260,9 @@ function formProduto(p = null, pre = null) {
   const v = p || pre || {};
   const { form, fechar } = modal(p ? 'Editar produto' : pre?.titulo || 'Cadastrar produto', `
     ${!p && !pre?.lido ? `<div class="modo cad-modo"><button type="button" class="ativo" data-cad-digitar>⌨️ Digitar</button><label class="btn" style="margin:0">📷 Pela foto da bula / rótulo<input type="file" accept="image/*" data-cad-arq hidden></label></div>
-      <p class="cinza-txt cad-dica">Tire a foto da <b>bula, do rótulo do galão ou da nota</b>: o app preenche nome, marca, segmento, unidade, embalagem, princípio ativo e dose. Você confere antes de salvar.</p>` : ''}
+      <p class="cinza-txt cad-dica">Tire a foto da <b>bula, do rótulo do galão ou da nota</b>: o app preenche nome, marca, segmento, unidade, embalagem, princípio ativo e dose. Você confere antes de salvar.</p>
+      <label>🔎 Buscar no catálogo AgroSatur (${CATALOGO.length} produtos)<input data-busca-cat list="dlCatalogo" placeholder="Digite parte do nome, ex.: Fox, glifosato..."></label>
+      <datalist id="dlCatalogo">${CATALOGO.map((c) => `<option value="${esc(c.nome)}">${esc([c.marca, c.ativo].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>` : ''}
     ${pre?.lido ? '<p class="aviso-ia">🤖 Dados lidos da foto. <b>Confira antes de salvar.</b></p>' : ''}
     <label>Nome comercial<input name="nome" value="${esc(v.nome || '')}" required></label>
     <div class="dupla"><label>Segmento<select name="segmento">${SEGMENTOS.map((s) => `<option ${v.segmento === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
@@ -1268,10 +1286,24 @@ function formProduto(p = null, pre = null) {
     }
     gravar(b, 'Produto salvo');
   });
+  const bc = form.querySelector('[data-busca-cat]');
+  if (bc) bc.onchange = () => {
+    const c = CATALOGO.find((x) => x.nome.toLowerCase() === bc.value.trim().toLowerCase()); if (!c) return;
+    const ja = S.produtos.find((x) => x.nome.toLowerCase() === c.nome.toLowerCase());
+    if (ja) toast(`"${ja.nome}" já está cadastrado nesta fazenda`, 'erro');
+    const set = (n, v) => { if (v !== undefined && v !== null && v !== '' && form[n]) form[n].value = v; };
+    set('nome', c.nome); set('marca', c.marca); set('ativo', c.ativo); set('dose', c.dose);
+    if (SEGMENTOS.includes(c.segmento)) form.segmento.value = c.segmento;
+    if (['L', 'kg', 'doses'].includes(c.unid)) form.unid.value = c.unid;
+    if (Number(c.emb) > 0) form.emb.value = numBR(c.emb);
+    toast('Dados do catálogo preenchidos – confira a embalagem');
+  };
   const arq = form.querySelector('[data-cad-arq]');
   if (arq) arq.onchange = async () => {
-    const f = arq.files[0]; if (!f) return;
+    let f = arq.files[0]; if (!f) return;
     if (!S.online) return toast('Sem internet para ler a foto. Preencha à mão.', 'erro');
+    f = await recortarFoto(f, { titulo: '✂️ Recortar a bula / rótulo', dica: 'Deixe só o nome do produto, a composição e a dose. Ou use a foto inteira.' });
+    if (!f) { arq.value = ''; return; }
     const espera = document.createElement('div'); espera.className = 'modal';
     espera.innerHTML = '<div class="sheet"><h3>🤖 Lendo a foto...</h3><p class="cinza-txt">Leva de 10 a 40 segundos.</p><div class="carregando"></div></div>';
     document.body.appendChild(espera);

@@ -163,3 +163,6 @@ label.check input { width: auto; }
 [hidden] { display: none !important; }
 
 .dica-ios { margin-top: 18px; background: #eef7e8; border-radius: 12px; padding: 12px; font-size: 13px; text-align: left; color: var(--texto); }
+
+.recorte-area { display: flex; justify-content: center; margin: 8px 0; touch-action: none; }
+.recorte-area canvas { touch-action: none; border-radius: 8px; max-width: 100%; }
