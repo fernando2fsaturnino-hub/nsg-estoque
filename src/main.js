@@ -1288,11 +1288,12 @@ function formProduto(p = null, pre = null) {
     }
     gravar(b, 'Produto salvo');
   });
-  // Embalagem: lista conforme a unidade (L ou kg) + "Outro tamanho"
+  // Embalagem: litros = lista (1, 5, 10, 15, 20, 25 L) + outro; kg/doses = digitar o tamanho de cada embalagem
   function atualizaEmb() {
     const sel = form.querySelector('[data-emb-sel]'), outro = form.querySelector('[data-emb-outro]');
     if (!sel || !outro) return;
-    const u = form.unid.value, tamanhos = u === 'L' || u === 'kg' ? [1, 5, 10, 15, 20, 25] : [];
+    const u = form.unid.value, tamanhos = u === 'L' ? [1, 5, 10, 15, 20, 25] : [];
+    outro.placeholder = u === 'kg' ? 'Digite os kg de cada embalagem (ex.: 0,24 ou 50)' : u === 'L' ? 'Outro tamanho (L)' : 'Tamanho da embalagem';
     const atual = num(outro.value);
     const naLista = tamanhos.includes(atual);
     sel.innerHTML = '<option value="">Selecione...</option>' + tamanhos.map((t) => `<option value="${t}" ${naLista && atual === t ? 'selected' : ''}>${t} ${u}${u === 'L' && t > 1 ? ' (galão)' : ''}</option>`).join('') + `<option value="outro" ${!naLista && atual ? 'selected' : ''}>Outro tamanho</option>`;
