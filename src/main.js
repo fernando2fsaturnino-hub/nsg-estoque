@@ -480,9 +480,19 @@ async function gerarRelatorio(formato) {
   catch (e) { if (!/cancel/i.test(e?.message || '')) toast('Não foi possível gerar: ' + (e?.message || e), 'erro'); }
 }
 
+// Soma de hectares dos talhões. Nomes no formato "Área – Talhão" (ex.: "Cano – Sede 1 Lote 1") ganham subtotal por área.
+function resumoTalhoes() {
+  if (!S.talhoes.length) return '';
+  const total = S.talhoes.reduce((s, t) => s + (Number(t.area) || 0), 0);
+  const grupos = {};
+  S.talhoes.forEach((t) => { const i = t.nome.indexOf(' – '); if (i > 0) { const g = t.nome.slice(0, i); grupos[g] = grupos[g] || { n: 0, ha: 0 }; grupos[g].n++; grupos[g].ha += Number(t.area) || 0; } });
+  const sub = Object.entries(grupos).filter(([, v]) => v.n > 1).map(([g, v]) => `<div class="linha"><span><small>Subtotal ${esc(g)} (${v.n} talhões)</small></span><b>${fmt(v.ha, 1)} ha</b></div>`).join('');
+  return `${sub}<div class="linha total-talhoes"><span><b>Total – ${S.talhoes.length} talhões</b></span><b>${fmt(total, 1)} ha</b></div>`;
+}
 function telaCadastros() {
   return `<button class="voltar" data-ir="mais">‹ Voltar</button><h2>Talhões</h2>
     <div class="card">${S.talhoes.map((t) => `<div class="linha"><span>${esc(t.nome)}</span><b>${fmt(t.area, 1)} ha</b><button class="x" data-excluir-talhao="${t.id}">✕</button></div>`).join('')}
+    ${resumoTalhoes()}
     <form class="inline" id="fTalhao"><input name="nome" placeholder="Nome do talhão" required><input name="area" placeholder="ha" inputmode="decimal" required><button class="btn primario">+</button></form></div>
     <h2>Máquinas</h2>
     <div class="card">${S.maquinas.map((m) => `<div class="linha"><span>${esc(m.nome)}</span><button class="x" data-excluir-maquina="${m.id}">✕</button></div>`).join('')}
@@ -821,7 +831,7 @@ function formAplicacao(pre = null) {
       ${pre.operacaoId && !pre.lido ? '<label class="btn largo">🤖 Ler a página do caderno (foto)<input type="file" accept="image/*" data-ler-cad-op hidden></label>' : ''}` : '<button type="button" class="btn largo" data-ler-caderno>🤖 Preencher pela foto do caderno</button>'}
     <div class="dupla"><label>Data<input type="date" name="data" value="${hoje()}" required></label>
     <label>Área (ha)<input name="area" inputmode="decimal" required></label></div>
-    <label>Talhão<select name="talhao" required><option value="">Selecione...</option>${S.talhoes.map((t) => `<option value="${esc(t.nome)}" data-area="${t.area}">${esc(t.nome)} (${fmt(t.area, 1)} ha)</option>`).join('')}${talhaoLido ? `<option value="${esc(talhaoLido)}">${esc(talhaoLido)} (lido da foto)</option>` : ''}<option value="Outro">Outro</option></select></label>
+    <label>Talhão<select name="talhao" required><option value="">Selecione... (total ${fmt(S.talhoes.reduce((s, t) => s + (Number(t.area) || 0), 0), 1)} ha)</option>${S.talhoes.map((t) => `<option value="${esc(t.nome)}" data-area="${t.area}">${esc(t.nome)} (${fmt(t.area, 1)} ha)</option>`).join('')}${talhaoLido ? `<option value="${esc(talhaoLido)}">${esc(talhaoLido)} (lido da foto)</option>` : ''}<option value="Outro">Outro</option></select></label>
     <div class="dupla"><label>Máquina<select name="maquina"><option value="">–</option>${S.maquinas.map((m) => `<option>${esc(m.nome)}</option>`).join('')}</select></label>
     <label>Vazão (L/ha)<input name="vazao" inputmode="decimal"></label></div>
     <label>Operador<input name="operador"></label>
@@ -1123,7 +1133,7 @@ function iniciarOperacao() {
   const estado = { foto: null, hora: '' };
   const { form } = modal('▶️ Iniciar aplicação no talhão', `
     <p class="cinza-txt">Tire a foto ao <b>entrar no talhão</b>. A hora é gravada sozinha.</p>
-    <label>Talhão<select name="talhao" required><option value="">Selecione...</option>${S.talhoes.map((t) => `<option value="${esc(t.nome)}" data-area="${t.area}">${esc(t.nome)} (${fmt(t.area, 1)} ha)</option>`).join('')}</select></label>
+    <label>Talhão<select name="talhao" required><option value="">Selecione... (total ${fmt(S.talhoes.reduce((s, t) => s + (Number(t.area) || 0), 0), 1)} ha)</option>${S.talhoes.map((t) => `<option value="${esc(t.nome)}" data-area="${t.area}">${esc(t.nome)} (${fmt(t.area, 1)} ha)</option>`).join('')}</select></label>
     <div class="dupla"><label>Área (ha)<input name="area" inputmode="decimal" required></label><label>Máquina<select name="maquina"><option value="">–</option>${S.maquinas.map((m) => `<option>${esc(m.nome)}</option>`).join('')}</select></label></div>
     <label>Operador<input name="operador" value="${esc(S.nomeUsuario || '')}"></label>
     <label>Observação (opcional)<input name="obs" placeholder="Ex.: fungicida, vento fraco"></label>
