@@ -1273,8 +1273,8 @@ function formProduto(p = null, pre = null) {
   const { form, fechar } = modal(p ? 'Editar produto' : pre?.titulo || 'Cadastrar produto', `
     ${!p && !pre?.lido ? `<div class="modo cad-modo"><button type="button" class="ativo" data-cad-digitar>⌨️ Digitar</button><label class="btn" style="margin:0">📷 Pela foto da bula / rótulo<input type="file" accept="image/*" data-cad-arq hidden></label></div>
       <p class="cinza-txt cad-dica">Tire a foto da <b>bula, do rótulo do galão ou da nota</b>: o app preenche nome, marca, segmento, unidade, embalagem, princípio ativo e dose. Você confere antes de salvar.</p>
-      <label>🔎 Buscar no catálogo AgroSatur (${CATALOGO.length} produtos)<input data-busca-cat list="dlCatalogo" placeholder="Digite parte do nome, ex.: Fox, glifosato..."></label>
-      <datalist id="dlCatalogo">${CATALOGO.map((c) => `<option value="${esc(c.nome)}">${esc([c.marca, c.ativo].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>` : ''}
+      <label>🔎 Buscar no catálogo AgroSatur (${CATALOGO.length} produtos)<input data-busca-cat type="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Digite parte do nome ou do ativo, ex.: Fox, glifosato..."></label>
+      <div class="cat-sug" data-cat-sug></div>` : ''}
     ${pre?.lido ? '<p class="aviso-ia">🤖 Dados lidos da foto. <b>Confira antes de salvar.</b></p>' : ''}
     <label>Nome comercial<input name="nome" value="${esc(v.nome || '')}" required></label>
     <div class="dupla"><label>Segmento<select name="segmento">${SEGMENTOS.map((s) => `<option ${v.segmento === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
@@ -1319,8 +1319,26 @@ function formProduto(p = null, pre = null) {
   form.unid?.addEventListener('change', atualizaEmb);
   atualizaEmb();
   const bc = form.querySelector('[data-busca-cat]');
-  if (bc) bc.onchange = () => {
-    const c = CATALOGO.find((x) => x.nome.toLowerCase() === bc.value.trim().toLowerCase()); if (!c) return;
+  const sug = form.querySelector('[data-cat-sug]');
+  const normal = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  let achados = [];
+  if (bc && sug) {
+    bc.oninput = () => {
+      const termos = normal(bc.value).split(/\s+/).filter(Boolean);
+      if (!termos.length || normal(bc.value).trim().length < 2) { sug.innerHTML = ''; achados = []; return; }
+      const pontua = (c) => { const n = normal(c.nome), tudo = n + ' ' + normal(c.ativo) + ' ' + normal(c.marca);
+        if (!termos.every((t) => tudo.includes(t))) return -1;
+        return (n.startsWith(termos[0]) ? 0 : n.includes(termos[0]) ? 1 : 2); };
+      achados = CATALOGO.map((c) => [pontua(c), c]).filter((x) => x[0] >= 0).sort((a, b) => a[0] - b[0] || a[1].nome.localeCompare(b[1].nome, 'pt-BR')).slice(0, 25).map((x) => x[1]);
+      sug.innerHTML = achados.length
+        ? achados.map((c, i) => `<button type="button" class="cat-item" data-cat-i="${i}"><b>${esc(c.nome)}</b><small>${esc([c.marca, c.ativo].filter(Boolean).join(' · '))}</small></button>`).join('')
+        : '<p class="cinza-txt cat-vazio">Nenhum produto encontrado. Preencha à mão abaixo.</p>';
+    };
+    sug.onclick = (e) => { const b = e.target.closest('[data-cat-i]'); if (!b) return; const c = achados[Number(b.dataset.catI)]; if (!c) return;
+      bc.value = c.nome; sug.innerHTML = ''; achados = []; usarCatalogo(c); };
+  }
+  function usarCatalogo(c) {
+    if (!c) return;
     const ja = S.produtos.find((x) => x.nome.toLowerCase() === c.nome.toLowerCase());
     if (ja) toast(`"${ja.nome}" já está cadastrado nesta fazenda`, 'erro');
     const set = (n, v) => { if (v !== undefined && v !== null && v !== '' && form[n]) form[n].value = v; };
@@ -1330,7 +1348,7 @@ function formProduto(p = null, pre = null) {
     if (Number(c.emb) > 0) form.emb.value = numBR(c.emb);
     atualizaEmb();
     toast('Dados do catálogo preenchidos – confira a embalagem');
-  };
+  }
   const arq = form.querySelector('[data-cad-arq]');
   if (arq) arq.onchange = async () => {
     let f = arq.files[0]; if (!f) return;

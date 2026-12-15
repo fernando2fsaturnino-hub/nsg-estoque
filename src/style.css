@@ -166,3 +166,12 @@ label.check input { width: auto; }
 
 .recorte-area { display: flex; justify-content: center; margin: 8px 0; touch-action: none; }
 .recorte-area canvas { touch-action: none; border-radius: 8px; max-width: 100%; }
+
+/* Sugestões do catálogo (lista própria, abaixo do campo de busca) */
+.cat-sug { margin: 4px 0 12px; max-height: 46vh; overflow-y: auto; border-radius: 12px; }
+.cat-sug:empty { display: none; }
+.cat-sug .cat-item { display: block; width: 100%; text-align: left; background: #f4f8f2; border: 1px solid #dde7d8; border-radius: 10px; padding: 9px 12px; margin: 0 0 6px; font: inherit; color: inherit; }
+.cat-sug .cat-item b { display: block; font-size: 15px; }
+.cat-sug .cat-item small { display: block; color: #666; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cat-sug .cat-item:active { background: #e2eddc; }
+.cat-vazio { margin: 4px 2px; }
