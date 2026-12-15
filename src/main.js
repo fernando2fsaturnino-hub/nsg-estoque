@@ -14,7 +14,9 @@ import DADOS from './dados-iniciais.js';
 import { gerarPDF, gerarCSV } from './relatorios.js';
 import { lerFoto, fotoParaLeitura, mensagemErro } from './leitura.js';
 import { recortarFoto } from './recorte.js';
-import { CATALOGO } from './catalogo.js';
+// Catálogo (≈5.700 produtos) carregado em segundo plano para não atrasar a abertura do app.
+let CATALOGO = [];
+import('./catalogo.js').then((m) => { CATALOGO = m.CATALOGO; }).catch(() => {});
 
 // ---------------- Atualização do aplicativo ----------------
 const VERSAO = __VERSAO__;
