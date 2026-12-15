@@ -1270,7 +1270,7 @@ function formProduto(p = null, pre = null) {
     <div class="dupla"><label>Segmento<select name="segmento">${SEGMENTOS.map((s) => `<option ${v.segmento === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
     <label>Unidade<select name="unid">${['L', 'kg', 'doses'].map((u) => `<option ${v.unid === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label></div>
     ${p || pre?.semQtd ? '' : '<label>Quantidade inicial em estoque<input name="qtd" inputmode="decimal" value="0"></label>'}
-    <div class="dupla"><label>Embalagem (L ou kg)<input name="emb" inputmode="decimal" value="${numBR(v.emb)}"></label><label>Marca<input name="marca" value="${esc(v.marca || '')}"></label></div>
+    <div class="dupla"><label>Embalagem<select name="embSel" data-emb-sel></select><input name="emb" inputmode="decimal" placeholder="Outro tamanho" value="${numBR(v.emb)}" data-emb-outro style="margin-top:6px"></label><label>Marca<input name="marca" value="${esc(v.marca || '')}"></label></div>
     <label>Princípio ativo / garantias<input name="ativo" value="${esc(v.ativo || '')}"></label>
     <label>Dose<input name="dose" value="${esc(v.dose || '')}"></label>
     <label>Observações<input name="obs" value="${esc(v.obs || '')}"></label>
@@ -1288,6 +1288,25 @@ function formProduto(p = null, pre = null) {
     }
     gravar(b, 'Produto salvo');
   });
+  // Embalagem: lista conforme a unidade (L ou kg) + "Outro tamanho"
+  function atualizaEmb() {
+    const sel = form.querySelector('[data-emb-sel]'), outro = form.querySelector('[data-emb-outro]');
+    if (!sel || !outro) return;
+    const u = form.unid.value, tamanhos = u === 'L' || u === 'kg' ? [1, 5, 10, 15, 20, 25] : [];
+    const atual = num(outro.value);
+    const naLista = tamanhos.includes(atual);
+    sel.innerHTML = '<option value="">Selecione...</option>' + tamanhos.map((t) => `<option value="${t}" ${naLista && atual === t ? 'selected' : ''}>${t} ${u}${u === 'L' && t > 1 ? ' (galão)' : ''}</option>`).join('') + `<option value="outro" ${!naLista && atual ? 'selected' : ''}>Outro tamanho</option>`;
+    if (!tamanhos.length) sel.value = 'outro';
+    sel.style.display = tamanhos.length ? '' : 'none';
+    outro.style.display = sel.value === 'outro' ? '' : 'none';
+  }
+  form.querySelector('[data-emb-sel]')?.addEventListener('change', (e) => {
+    const outro = form.querySelector('[data-emb-outro]');
+    if (e.target.value === 'outro') { outro.style.display = ''; outro.focus(); }
+    else { outro.value = e.target.value ? numBR(e.target.value) : ''; outro.style.display = 'none'; }
+  });
+  form.unid?.addEventListener('change', atualizaEmb);
+  atualizaEmb();
   const bc = form.querySelector('[data-busca-cat]');
   if (bc) bc.onchange = () => {
     const c = CATALOGO.find((x) => x.nome.toLowerCase() === bc.value.trim().toLowerCase()); if (!c) return;
@@ -1298,6 +1317,7 @@ function formProduto(p = null, pre = null) {
     if (SEGMENTOS.includes(c.segmento)) form.segmento.value = c.segmento;
     if (['L', 'kg', 'doses'].includes(c.unid)) form.unid.value = c.unid;
     if (Number(c.emb) > 0) form.emb.value = numBR(c.emb);
+    atualizaEmb();
     toast('Dados do catálogo preenchidos – confira a embalagem');
   };
   const arq = form.querySelector('[data-cad-arq]');
@@ -1322,6 +1342,7 @@ function formProduto(p = null, pre = null) {
       if (SEGMENTOS.includes(x.segmento)) form.segmento.value = x.segmento;
       if (['L', 'kg', 'doses'].includes(x.unid)) form.unid.value = x.unid;
       if (Number(x.emb) > 0) form.emb.value = numBR(x.emb);
+      atualizaEmb();
       if (!form.querySelector('.aviso-ia')) form.insertAdjacentHTML('afterbegin', '<p class="aviso-ia">🤖 Dados lidos da foto. <b>Confira antes de salvar.</b></p>');
       toast('Campos preenchidos pela foto');
     } catch (e) { espera.remove(); avisoErroLeitura(e, 'produto'); }
