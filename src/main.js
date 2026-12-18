@@ -14,6 +14,8 @@ import DADOS from './dados-iniciais.js';
 import { gerarPDF, gerarCSV } from './relatorios.js';
 import { lerFoto, fotoParaLeitura, mensagemErro } from './leitura.js';
 import { recortarFoto } from './recorte.js';
+import { LocalNotifications } from '@capacitor/local-notifications';
+import { calcularAlertasFungicida, textoAlerta, idNotificacao, DIAS_ALERTA, DIAS_VENCIMENTO } from './alerta-fungicida.js';
 // Catálogo (≈5.700 produtos) carregado em segundo plano para não atrasar a abertura do app.
 let CATALOGO = [];
 import('./catalogo.js').then((m) => { CATALOGO = m.CATALOGO; }).catch(() => {});
@@ -188,6 +190,7 @@ function ouvir(q, chave, mapa) {
     if (mapa) S[chave] = mapa(S[chave]);
     S.pendentes = snap.metadata.hasPendingWrites;
     S.carregado = true;
+    if (chave === 'aplic' || chave === 'produtos') sincronizarAlertas();
     agendarRender();
   }, (err) => { console.error(chave, err); if (err.code === 'permission-denied') toast('Sem permissão para ler ' + chave, 'erro'); });
   unsubs.push(un);
@@ -276,6 +279,7 @@ function telaInicio() {
       <button class="btn" data-acao="nova-devolucao">↩️ Devolução / venda</button>
       <button class="btn" data-acao="abastecer">⛽ Abastecer máquina</button>
     </div>` : ''}
+    ${cardAlertasFungicida()}
     ${cardSolicitacoes()}
     ${cardOperacoes()}
     ${S.pend.length ? `<div class="card destaque"><h3>📷 Lançamentos por foto aguardando (${S.pend.length})</h3>
@@ -1451,6 +1455,77 @@ function pedirExclusao(tipo, id) {
   b.set(doc(collection(db, 'solicitacoes')), { tipo, alvoId: id, descricao: descreverAlvo(tipo, id), motivo: motivo.trim(), ...quem(), criadoEm: serverTimestamp() });
   gravar(b, 'Pedido de exclusão enviado ao administrador');
 }
+// ---------------- Alertas de fungicida (12 dias após cada aplicação verdadeira) ----------------
+const iosNaoInstalado = () => !ehApp() && /iPhone|iPad/.test(navigator.userAgent) && !window.navigator.standalone;
+const chaveVisto = (a, dia) => 'alerta-visto|' + a.id + '|' + dia;
+
+function cardAlertasFungicida() {
+  const ativos = (S.alertasFung || []).filter((a) => a.ativo);
+  const precisaAtivar = !ehApp() && 'Notification' in window && Notification.permission === 'default';
+  if (!ativos.length && !precisaAtivar && !iosNaoInstalado()) return '';
+  return `<div class="card destaque"><h3>🧪 Alertas de fungicida</h3>
+    ${ativos.map((a) => `<div class="linha"><span>${esc(a.talhao)} · ${esc(a.produtos.join(', '))}<small>aplicado em ${dataBR(a.data)} · vence em ${dataBR(a.vencimento)}</small></span></div>`).join('')}
+    ${precisaAtivar ? '<button class="btn primario" data-acao="ativar-alertas">🔔 Ativar alertas no celular</button>' : ''}
+    ${iosNaoInstalado() ? '<p class="aviso-ia">No iPhone, toque em Compartilhar › Adicionar à Tela de Início e abra o app por lá para receber os alertas.</p>' : ''}
+  </div>`;
+}
+
+async function ativarAlertasWeb() {
+  if (!('Notification' in window)) return toast('Este celular não permite notificações aqui', 'erro');
+  const r = await Notification.requestPermission();
+  if (r === 'granted') { toast('Alertas ativados'); checarAlertasWeb(); } else toast('Permissão de notificação não concedida', 'erro');
+  agendarRender();
+}
+
+// Navegador/iPhone: só consegue avisar com o app aberto (ou instalado na tela inicial, quando o sistema permitir)
+async function checarAlertasWeb() {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const hojeISO = hoje();
+  for (const a of (S.alertasFung || []).filter((x) => x.ativo && x.alerta === hojeISO)) {
+    if (localStorage.getItem(chaveVisto(a, hojeISO))) continue;
+    const { titulo, corpo } = textoAlerta(a, a.diasParaVencer);
+    try {
+      const reg = await navigator.serviceWorker?.ready;
+      reg ? reg.showNotification(titulo, { body: corpo, icon: './icone.png', tag: a.id }) : new Notification(titulo, { body: corpo, icon: './icone.png' });
+      localStorage.setItem(chaveVisto(a, hojeISO), '1');
+    } catch (e) { console.error(e); }
+  }
+}
+
+// App Android (Capacitor): agenda o aviso no próprio aparelho, para chegar mesmo com o app fechado
+async function sincronizarAlertas() {
+  if (!S.carregado) return;
+  const hojeISO = hoje();
+  S.alertasFung = calcularAlertasFungicida({ aplicacoes: S.aplic, produtos: S.produtos, hoje: hojeISO });
+  if (!ehApp()) { checarAlertasWeb(); return; }
+  try {
+    let perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') perm = await LocalNotifications.requestPermissions();
+    if (perm.display !== 'granted') return;
+    const pend = await LocalNotifications.getPending();
+    if (pend.notifications.length) await LocalNotifications.cancel({ notifications: pend.notifications.map((n) => ({ id: n.id })) });
+    const agora = new Date();
+    const aAgendar = [];
+    for (const a of S.alertasFung) {
+      if (a.diasParaVencer < 0) continue;
+      const restantes = DIAS_VENCIMENTO - DIAS_ALERTA;
+      const { titulo, corpo } = textoAlerta(a, restantes);
+      const id = idNotificacao(a.id);
+      if (a.alerta > hojeISO) {
+        const [y, m, d] = a.alerta.split('-').map(Number);
+        aAgendar.push({ id, title: titulo, body: corpo, schedule: { at: new Date(y, m - 1, d, 8, 0, 0), allowWhileIdle: true } });
+      } else if (a.alerta === hojeISO && !localStorage.getItem(chaveVisto(a, hojeISO))) {
+        const oito = new Date(); oito.setHours(8, 0, 0, 0);
+        const quando = oito > agora ? oito : new Date(agora.getTime() + 5000);
+        aAgendar.push({ id, title: titulo, body: corpo, schedule: { at: quando, allowWhileIdle: true } });
+        localStorage.setItem(chaveVisto(a, hojeISO), '1');
+      }
+    }
+    if (aAgendar.length) await LocalNotifications.schedule({ notifications: aAgendar });
+  } catch (e) { console.error('alertas', e); }
+  agendarRender();
+}
+
 function cardSolicitacoes() {
   if (!isAdmin() || !S.solic.length) return '';
   return `<div class="card destaque"><h3>🗑️ Pedidos de exclusão (${S.solic.length})</h3>
@@ -1553,7 +1628,7 @@ function ligarEventos() {
   const acoes = {
     'importar': importar, 'nova-aplicacao': () => formAplicacao(), 'ler-foto': () => leitorFoto(), 'iniciar-operacao': iniciarOperacao, 'nova-saida': () => formMovimento('saida'), 'nova-entrada': () => formMovimento('entrada'), 'nova-devolucao': () => formMovimento('devolucao'),
     'abastecer': () => formCombustivel('abastecimento'), 'entrada-diesel': () => formCombustivel('entrada'), 'config-tanque': formTanque,
-    'atualizar': baixarAtualizacao, 'checar-versao': () => checarAtualizacao(true),
+    'ativar-alertas': ativarAlertasWeb, 'atualizar': baixarAtualizacao, 'checar-versao': () => checarAtualizacao(true),
     'novo-produto': () => formProduto(), 'novo-lote': formLote, 'sair': () => confirm('Sair do aplicativo?') && signOut(auth)
   };
   $app.querySelectorAll('[data-acao]').forEach((b) => b.onclick = () => acoes[b.dataset.acao]?.());
