@@ -50,6 +50,14 @@ service cloud.firestore {
       allow create: if lanca();
       allow update, delete: if admin();
     }
+    // Aparelhos para o aviso de fungicida (só o servidor lê)
+    match /tokensPush/{t} {
+      allow create, update: if logado();
+      allow read, delete: if false;
+    }
+    match /alertasEnviados/{id} {
+      allow read, write: if false;
+    }
     match /aplicacoes/{id} {
       allow read: if consulta();
       allow create: if lanca();

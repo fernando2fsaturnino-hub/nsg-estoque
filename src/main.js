@@ -15,6 +15,7 @@ import { gerarPDF, gerarCSV } from './relatorios.js';
 import { lerFoto, fotoParaLeitura, mensagemErro } from './leitura.js';
 import { recortarFoto } from './recorte.js';
 import { LocalNotifications } from '@capacitor/local-notifications';
+import { registrarPush } from './push.js';
 import { calcularAlertasFungicida, textoAlerta, idNotificacao, DIAS_ALERTA, DIAS_VENCIMENTO } from './alerta-fungicida.js';
 // Catálogo (≈5.700 produtos) carregado em segundo plano para não atrasar a abertura do app.
 let CATALOGO = [];
@@ -1473,13 +1474,18 @@ function cardAlertasFungicida() {
 async function ativarAlertasWeb() {
   if (!('Notification' in window)) return toast('Este celular não permite notificações aqui', 'erro');
   const r = await Notification.requestPermission();
-  if (r === 'granted') { toast('Alertas ativados'); checarAlertasWeb(); } else toast('Permissão de notificação não concedida', 'erro');
+  if (r === 'granted') { toast('Alertas ativados'); await registrarAparelho(); checarAlertasWeb(); } else toast('Permissão de notificação não concedida', 'erro');
   agendarRender();
 }
 
 // Navegador/iPhone: só consegue avisar com o app aberto (ou instalado na tela inicial, quando o sistema permitir)
+async function registrarAparelho() {
+  try { await registrarPush(fbApp, db, S.user?.email); } catch (e) { console.error('push', e); }
+}
+
 async function checarAlertasWeb() {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  registrarAparelho();
   const hojeISO = hoje();
   for (const a of (S.alertasFung || []).filter((x) => x.ativo && x.alerta === hojeISO)) {
     if (localStorage.getItem(chaveVisto(a, hojeISO))) continue;
