@@ -175,3 +175,50 @@ label.check input { width: auto; }
 .cat-sug .cat-item small { display: block; color: #666; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cat-sug .cat-item:active { background: #e2eddc; }
 .cat-vazio { margin: 4px 2px; }
+
+/* Tela inicial nova: saudação, painel do dia e botões grandes */
+.ola { display: flex; align-items: center; justify-content: space-between; margin: 4px 2px 10px; }
+.ola h2 { margin: 0; font-size: 22px; color: var(--verde); }
+.ola small { color: var(--cinza); font-size: 13px; }
+.painel-dia { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 10px; scrollbar-width: none; }
+.painel-dia::-webkit-scrollbar { display: none; }
+.res { flex: 0 0 auto; min-width: 128px; max-width: 170px; text-align: left; border: 0; border-radius: 14px; padding: 10px 12px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.07); border-left: 5px solid var(--lima); font: inherit; color: var(--texto); }
+.res b { display: block; font-size: 22px; line-height: 1.1; }
+.res span { display: block; font-size: 12px; color: var(--cinza); margin-top: 2px; }
+.res.alerta { border-left-color: #c62828; } .res.alerta b { color: #c62828; }
+.res.aviso { border-left-color: #f2b705; } .res.aviso b { color: #8a6300; }
+.res.ok { max-width: none; flex: 1; } .res.ok b { color: var(--verde2); }
+.titulo-sec { margin: 8px 4px 8px; font-size: 15px; color: var(--texto); }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.tile { border: 0; border-radius: 16px; padding: 16px 12px; min-height: 96px; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 8px; text-align: left; font: inherit; color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.10); }
+.tile:active { transform: scale(.97); }
+.tile-ic { font-size: 32px; line-height: 1; }
+.tile-txt { font-size: 15px; font-weight: 700; line-height: 1.2; }
+.tile.destaque { grid-column: 1 / -1; min-height: 78px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; background: linear-gradient(135deg, var(--verde), var(--verde2)); }
+.tile.destaque .tile-txt { font-size: 17px; }
+.tile.verde { background: #2e7d32; } .tile.azul { background: #1f6fa8; } .tile.laranja { background: #c4581b; }
+.tile.amarelo { background: #e0a100; color: #2b2100; } .tile.cinza { background: #5f6b5f; }
+.tiles.mini-tiles { grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.tile.claro { background: #fff; color: var(--texto); min-height: 82px; padding: 12px 10px; align-items: center; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.07); }
+.tile.claro .tile-ic { font-size: 28px; } .tile.claro .tile-txt { font-size: 13px; font-weight: 600; }
+/* Opções do relatório financeiro */
+.rot-op { margin: 14px 0 6px; font-size: 13px; color: var(--cinza); }
+.opcoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.opcao { border: 2px solid var(--borda); background: #fff; border-radius: 12px; padding: 12px 10px; text-align: left; font: inherit; color: var(--texto); }
+.opcao b { display: block; font-size: 15px; } .opcao small { display: block; color: var(--cinza); font-size: 12px; margin-top: 2px; }
+.opcao.ativa { border-color: var(--verde2); background: #eef7e8; }
+.chips.quebra { flex-wrap: wrap; overflow: visible; padding: 2px 0; }
+/* Previsão do tempo */
+.card.clima { background: linear-gradient(160deg, #eaf4fb, #fff 70%); }
+.clima-agora { display: flex; align-items: center; gap: 12px; }
+.clima-ic { font-size: 40px; line-height: 1; }
+.clima-agora b { display: block; font-size: 28px; color: #1f4f78; line-height: 1.1; }
+.clima-agora small { color: var(--cinza); font-size: 13px; }
+.clima-info { display: flex; gap: 16px; margin: 10px 0; font-size: 13px; color: var(--cinza); }
+.clima-info b { color: var(--texto); }
+.clima-dias { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 6px; }
+.clima-dias div { background: #fff; border-radius: 10px; padding: 8px 4px; text-align: center; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.clima-dias small { display: block; font-size: 11px; color: var(--cinza); }
+.clima-dias small:first-child { text-transform: capitalize; }
+.clima-dias span { display: block; font-size: 22px; margin: 2px 0; }
+.clima-dias b { font-size: 14px; } .clima-dias i { font-style: normal; font-weight: 400; color: var(--cinza); }

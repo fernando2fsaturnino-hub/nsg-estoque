@@ -13,6 +13,8 @@ export const firebaseConfig = {
 export const FAZENDA = {
   nome: "Fazenda Nossa Senhora das Graças",
   local: "Goianorte – TO",
+  // Ponto usado na previsão do tempo da tela inicial (sede da fazenda, pin do Google Maps)
+  lat: -8.7976195, lon: -49.0937253,
   proprietario: "Alexandre José Milane",
   responsavel: "Eng. Agr. Fernando Ferreira Saturnino – AgroSatur Consultoria"
 };

@@ -71,7 +71,7 @@ export async function gerarCSV(rel, fazenda, ehApp) {
   let txt = `${fazenda.nome} – ${rel.titulo}\r\n${rel.subtitulo || ''}\r\nGerado em ${new Date().toLocaleString('pt-BR')}\r\n\r\n`;
   txt += tabelaCSV(rel.colunas, rel.linhas);
   if (rel.totais?.length) txt += '\r\n\r\n' + rel.totais.map(([a, b]) => `${a};${b}`).join('\r\n');
-  if (rel.resumo) txt += `\r\n\r\n${rel.resumo.titulo}\r\n` + tabelaCSV(rel.resumo.colunas, rel.resumo.linhas);
+  (rel.resumos || (rel.resumo ? [rel.resumo] : [])).forEach((r) => { txt += `\r\n\r\n${r.titulo}\r\n` + tabelaCSV(r.colunas, r.linhas); });
   const blob = new Blob(['﻿' + txt], { type: 'text/csv;charset=utf-8' }); // BOM: o Excel abre com acentos certos
   await entregar(blob, nomeArquivo(rel.titulo, 'csv'), rel.titulo, ehApp);
 }
@@ -119,7 +119,7 @@ export async function gerarPDF(rel, fazenda, ehApp) {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(30, 60, 30);
     rel.totais.forEach(([a, b]) => { doc.text(limpa(`${a}: ${b}`), 12, y); y += 5.5; });
   }
-  if (rel.resumo) { y += 6; if (y > H - 40) { doc.addPage(); cab(); y = 36; } tab(rel.resumo.colunas, rel.resumo.linhas, y, rel.resumo.titulo); }
+  (rel.resumos || (rel.resumo ? [rel.resumo] : [])).forEach((r) => { y += 8; if (y > H - 40) { doc.addPage(); cab(); y = 36; } y = tab(r.colunas, r.linhas, y, r.titulo); });
   const n = doc.getNumberOfPages(); const gerado = new Date().toLocaleString('pt-BR');
   for (let i = 1; i <= n; i++) {
     doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(120);

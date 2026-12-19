@@ -247,6 +247,37 @@ function render() {
 }
 function irPara(tela) { S.tela = tela; render(); window.scrollTo(0, 0); }
 
+
+// ---------------- Previsão do tempo (Open-Meteo, gratuito e sem chave) ----------------
+const CLIMA_COD = (c) => c === 0 ? ['☀️', 'Céu limpo'] : c <= 2 ? ['🌤️', 'Poucas nuvens'] : c === 3 ? ['☁️', 'Nublado'] : c <= 48 ? ['🌫️', 'Neblina'] : c <= 57 ? ['🌦️', 'Garoa'] : c <= 67 ? ['🌧️', 'Chuva'] : c <= 77 ? ['🌨️', 'Neve'] : c <= 82 ? ['🌧️', 'Pancadas de chuva'] : ['⛈️', 'Trovoadas'];
+let CLIMA = (() => { try { return JSON.parse(localStorage.getItem('clima') || 'null'); } catch { return null; } })();
+let climaBuscando = false;
+async function buscarClima() {
+  if (climaBuscando || FAZENDA.lat == null) return;
+  if (CLIMA && Date.now() - CLIMA.t < 30 * 60000) return;
+  climaBuscando = true;
+  try {
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${FAZENDA.lat}&longitude=${FAZENDA.lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,precipitation&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max&timezone=America%2FSao_Paulo&forecast_days=4`;
+    const r = await fetch(u); if (!r.ok) throw new Error('clima');
+    CLIMA = { t: Date.now(), d: await r.json() };
+    try { localStorage.setItem('clima', JSON.stringify(CLIMA)); } catch {}
+    if (S.tela === 'inicio') agendarRender();
+  } catch {} finally { climaBuscando = false; }
+}
+function cardClima() {
+  buscarClima();
+  if (!CLIMA?.d?.current) return '';
+  const c = CLIMA.d.current, d = CLIMA.d.daily; const [ic, txt] = CLIMA_COD(c.weather_code);
+  const dia = (i) => i === 0 ? 'Hoje' : i === 1 ? 'Amanhã' : new Date(d.time[i] + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+  const hora = new Date(CLIMA.t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return `<div class="card clima">
+    <div class="clima-agora"><span class="clima-ic">${ic}</span><div><b>${Math.round(c.temperature_2m)}°C</b><small>${txt} · ${esc(FAZENDA.nome)}</small></div></div>
+    <div class="clima-info"><span>💧 Umidade <b>${Math.round(c.relative_humidity_2m)}%</b></span><span>💨 Vento <b>${Math.round(c.wind_speed_10m)} km/h</b></span></div>
+    <div class="clima-dias">${d.time.map((_, i) => `<div><small>${dia(i)}</small><span>${CLIMA_COD(d.weather_code[i])[0]}</span><b>${Math.round(d.temperature_2m_max[i])}° <i>${Math.round(d.temperature_2m_min[i])}°</i></b><small>🌧 ${fmt(d.precipitation_sum[i], 0)} mm</small><small>${d.precipitation_probability_max[i] ?? 0}% de chance</small></div>`).join('')}</div>
+    <small class="cinza-txt">Previsão Open-Meteo · atualizada às ${hora}</small>
+  </div>`;
+}
+
 // ---------------- Telas ----------------
 function alertasLotes() {
   return S.lotes.filter((l) => l.validade && diasPara(l.validade) <= 90).sort((a, b) => a.validade.localeCompare(b.validade));
@@ -264,26 +295,57 @@ function telaInicio() {
   const ult = S.movs.slice(0, 6);
   const t = S.tanque;
   const pct = t && t.capacidade ? Math.max(0, Math.min(100, (t.saldo / t.capacidade) * 100)) : null;
+  const vence30 = al.filter((l) => { const d = diasPara(l.validade); return d >= 0 && d <= 30; }).length;
+  const fung = (S.alertasFung || []).filter((a) => a.ativo).length;
+  const hora = new Date().getHours();
+  const saud = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
+  const primeiro = esc(String(S.nomeUsuario || '').split(' ')[0]);
+  const dataExt = (d => d.charAt(0).toUpperCase() + d.slice(1))(new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }));
+  const resumo = [
+    fung ? `<button class="res alerta" data-rolar="alertas-fung"><b>${fung}</b><span>fungicida${fung > 1 ? 's' : ''} perto do vencimento</span></button>` : '',
+    venc ? `<button class="res alerta" data-ir="vencimentos"><b>${venc}</b><span>lote${venc > 1 ? 's' : ''} vencido${venc > 1 ? 's' : ''}</span></button>` : '',
+    vence30 ? `<button class="res aviso" data-ir="vencimentos"><b>${vence30}</b><span>vence${vence30 > 1 ? 'm' : ''} em até 30 dias</span></button>` : '',
+    S.pend.length ? `<button class="res aviso" data-rolar="pend-foto"><b>${S.pend.length}</b><span>foto${S.pend.length > 1 ? 's' : ''} aguardando</span></button>` : '',
+    (S.solic || []).length && isAdmin() ? `<button class="res aviso" data-rolar="solic"><b>${S.solic.length}</b><span>pedido${S.solic.length > 1 ? 's' : ''} para aprovar</span></button>` : ''
+  ].filter(Boolean);
+  const tile = (acao, ic, txt, cor, attr = 'data-acao') => `<button class="tile ${cor}" ${attr}="${acao}"><span class="tile-ic">${ic}</span><span class="tile-txt">${txt}</span></button>`;
   return `
+    <section class="ola">
+      <div><h2>${saud}${primeiro ? ', ' + primeiro : ''}!</h2><small>${esc(dataExt)}</small></div>
+    </section>
+    <div class="painel-dia">
+      ${resumo.length ? resumo.join('') : '<div class="res ok"><b>✓</b><span>Tudo em dia, nenhum alerta agora</span></div>'}
+    </div>
+    ${cardClima()}
+    ${podeLancar() ? `<h4 class="titulo-sec">O que você vai fazer?</h4>
+    <div class="tiles">
+      ${tile('ler-foto', '📷', 'Lançar por foto', 'destaque')}
+      ${tile('iniciar-operacao', '▶️', 'Iniciar aplicação', 'verde')}
+      ${tile('nova-entrada', '📥', 'Entrada de nota', 'azul')}
+      ${tile('nova-saida', '📤', 'Saída de produto', 'laranja')}
+      ${tile('abastecer', '⛽', 'Abastecer máquina', 'amarelo')}
+      ${tile('nova-aplicacao', '🚜', 'Registrar aplicação', 'verde')}
+      ${tile('nova-devolucao', '↩️', 'Devolução / venda', 'cinza')}
+    </div>` : ''}
+    <h4 class="titulo-sec">Consultar</h4>
+    <div class="tiles mini-tiles">
+      ${tile('estoque', '📦', 'Estoque', 'claro', 'data-ir')}
+      ${tile('aplicacoes', '🧪', 'Aplicações', 'claro', 'data-ir')}
+      ${tile('combustivel', '⛽', 'Diesel', 'claro', 'data-ir')}
+      ${tile('vencimentos', '📅', 'Validades', 'claro', 'data-ir')}
+      ${tile('relatorios', '📊', 'Relatórios', 'claro', 'data-ir')}
+      ${podeVerValores() ? tile('valores', '💰', 'Valores', 'claro', 'data-ir') : tile('historico', '📜', 'Histórico', 'claro', 'data-ir')}
+    </div>
     <div class="kpis">
       <div class="kpi"><b>${S.produtos.filter((p) => (p.qtd || 0) > 0).length}</b><span>produtos com saldo</span></div>
       <div class="kpi"><b>${fmt(L, 0)}</b><span>litros em estoque</span></div>
       <div class="kpi"><b>${fmt(K, 0)}</b><span>kg em estoque</span></div>
       <div class="kpi ${venc ? 'alerta' : ''}" data-ir="vencimentos"><b>${venc}</b><span>lotes vencidos</span></div>
     </div>
-    ${podeLancar() ? `<div class="atalhos">
-      <button class="btn primario" data-acao="ler-foto">🤖 Lançar por foto</button>
-      <button class="btn primario" data-acao="iniciar-operacao">▶️ Iniciar aplicação no talhão</button>
-      <button class="btn" data-acao="nova-aplicacao">🚜 Nova aplicação</button>
-      <button class="btn" data-acao="nova-saida">➖ Saída de produto</button>
-      <button class="btn" data-acao="nova-entrada">➕ Entrada (NF)</button>
-      <button class="btn" data-acao="nova-devolucao">↩️ Devolução / venda</button>
-      <button class="btn" data-acao="abastecer">⛽ Abastecer máquina</button>
-    </div>` : ''}
     ${cardAlertasFungicida()}
     ${cardSolicitacoes()}
     ${cardOperacoes()}
-    ${S.pend.length ? `<div class="card destaque"><h3>📷 Lançamentos por foto aguardando (${S.pend.length})</h3>
+    ${S.pend.length ? `<div class="card destaque" id="pend-foto"><h3>📷 Lançamentos por foto aguardando (${S.pend.length})</h3>
       ${S.pend.map((p) => `<div class="linha"><span>${({ entrada: 'Entrada', devolucao: 'Devolução', nota: 'Nota fiscal', aplicacao: 'Caderno de aplicação' })[p.tipo] || 'Saída'} · ${dataBR(p.data)}<small>${esc(p.nota || 'sem observação')} · ${esc(p.usuarioNome || '')}</small></span>
         <span class="acoes"><button class="mini" data-pend-foto="${p.fotoId}">ver</button>${podeLancar() && p.tipo !== 'saida' ? `<button class="mini" data-pend-ler="${p.id}">🤖 ler</button>` : ''}${podeLancar() ? `<button class="mini" data-pend-lancar="${p.id}">lançar</button>` : ''}${isAdmin() ? `<button class="x" data-pend-descartar="${p.id}">✕</button>` : ''}</span></div>`).join('')}</div>` : ''}
     ${t ? `<div class="card"><h3>Tanque de diesel</h3><div class="barra"><div style="width:${pct ?? 0}%"></div></div>
@@ -386,11 +448,25 @@ function telaHistorico() {
     ${true ? '<small class="cinza-txt">Toque em uma movimentação para ver os detalhes, a foto ou excluir.</small>' : ''}`;
 }
 // ---------------- Relatórios ----------------
-const REL = { tipo: 'estoque', de: '', ate: '', talhao: '' };
+const REL = { tipo: 'estoque', de: '', ate: '', talhao: '', base: 'venc', situ: 'todas' };
 const TIPOS_REL = () => [
   ['estoque', '📦 Estoque atual'], ['movimentos', '🔄 Entradas e saídas'], ['aplicacoes', '🚜 Aplicações por talhão'],
   ['operacoes', '⏱️ Início e fim das aplicações'], ['diesel', '⛽ Diesel'], ['lotes', '📅 Lotes e validades'], ...(podeVerValores() ? [['valores', '💰 Valores e vencimentos']] : [])
 ];
+const isoData = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
+function PERIODOS_REL() {
+  const h = new Date(); const y = h.getFullYear(); const m = h.getMonth();
+  const safraIni = m >= 6 ? y : y - 1;
+  return [
+    ['mes', 'Este mês', isoData(new Date(y, m, 1)), isoData(new Date(y, m + 1, 0))],
+    ['prox', 'Próximo mês', isoData(new Date(y, m + 1, 1)), isoData(new Date(y, m + 2, 0))],
+    ['ant', 'Mês passado', isoData(new Date(y, m - 1, 1)), isoData(new Date(y, m, 0))],
+    ['ano', `Ano ${y}`, `${y}-01-01`, `${y}-12-31`],
+    ['anoant', `Ano ${y - 1}`, `${y - 1}-01-01`, `${y - 1}-12-31`],
+    ['safra', `Safra ${String(safraIni).slice(2)}/${String(safraIni + 1).slice(2)}`, `${safraIni}-07-01`, `${safraIni + 1}-06-30`]
+  ];
+}
+const periodoAtivo = () => (PERIODOS_REL().find(([, , de, ate]) => de === REL.de && ate === REL.ate) || [''])[0];
 function telaRelatorios() {
   if (!REL.ate) { REL.ate = hoje(); const d = new Date(); d.setDate(d.getDate() - 30); REL.de = d.toISOString().slice(0, 10); }
   if (!TIPOS_REL().some(([k]) => k === REL.tipo)) REL.tipo = 'estoque';
@@ -398,7 +474,13 @@ function telaRelatorios() {
   return `<button class="voltar" data-ir="mais">‹ Voltar</button><h2>Relatórios</h2>
     <div class="card"><form id="fRel">
       <label>Relatório<select name="tipo">${TIPOS_REL().map(([k, t]) => `<option value="${k}" ${REL.tipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      ${periodo ? `<div class="dupla"><label>De<input type="date" name="de" value="${REL.de}"></label><label>Até<input type="date" name="ate" value="${REL.ate}"></label></div>` : ''}
+      ${REL.tipo === 'valores' ? `<p class="rot-op">Buscar as notas pela data de:</p>
+        <div class="opcoes">${[['venc', '📅 Vencimento', 'o que vence no período'], ['entrada', '📥 Entrada', 'o que entrou no período']].map(([k, t, d]) => `<button type="button" class="opcao ${REL.base === k ? 'ativa' : ''}" data-rel-base="${k}"><b>${t}</b><small>${d}</small></button>`).join('')}</div>
+        <p class="rot-op">Período:</p>
+        <div class="chips quebra">${PERIODOS_REL().map(([k, t]) => `<button type="button" class="chip ${periodoAtivo() === k ? 'ativo' : ''}" data-rel-per="${k}">${t}</button>`).join('')}</div>
+        <p class="rot-op">Situação:</p>
+        <div class="chips quebra">${[['todas', 'Todas'], ['aberto', 'Em aberto'], ['pago', 'Pagas']].map(([k, t]) => `<button type="button" class="chip ${REL.situ === k ? 'ativo' : ''}" data-rel-situ="${k}">${t}</button>`).join('')}</div>` : ''}
+      ${periodo ? `<div class="dupla"><label>${REL.tipo === 'valores' ? (REL.base === 'venc' ? 'Vencimento de' : 'Entrada de') : 'De'}<input type="date" name="de" value="${REL.de}"></label><label>${REL.tipo === 'valores' ? (REL.base === 'venc' ? 'Vencimento até' : 'Entrada até') : 'Até'}<input type="date" name="ate" value="${REL.ate}"></label></div>` : ''}
       ${REL.tipo === 'aplicacoes' || REL.tipo === 'operacoes' ? `<label>Talhão<select name="talhao"><option value="">Todos</option>${S.talhoes.map((t) => `<option ${REL.talhao === t.nome ? 'selected' : ''}>${esc(t.nome)}</option>`).join('')}</select></label>` : ''}
       <div class="atalhos dois"><button type="button" class="btn primario" data-rel="pdf">📄 Gerar PDF</button><button type="button" class="btn" data-rel="csv">📊 Gerar Excel (CSV)</button></div>
     </form>
@@ -465,14 +547,22 @@ function montarRelatorio() {
       linhas: ls.map((l) => ({ p: l.produto, l: l.lote, v: dataBR(l.validade), s: situacaoLote(l.validade).txt, q: Number(l.qtd || 0), u: l.unid, o: l.obs })) };
   }
   if (t === 'valores' && podeVerValores()) {
-    const ns = S.notas.filter((n) => noPer(n.data)).sort((a, b) => (a.vencimento || '').localeCompare(b.vencimento || ''));
+    const pelaVenc = REL.base !== 'entrada';
+    const dRef = (n) => pelaVenc ? (n.vencimento || n.data) : n.data;
+    const ns = S.notas.filter((n) => noPer(dRef(n)) && (REL.situ === 'todas' || (REL.situ === 'pago' ? n.pago : !n.pago))).sort((a, b) => (dRef(a) || '').localeCompare(dRef(b) || ''));
+    const porNota = {}; ns.forEach((n) => { const k = (n.nf || 's/n') + '|' + (n.fornecedor || ''); const g = porNota[k] || (porNota[k] = { nf: n.nf || 's/n', f: n.fornecedor, d: n.data, v: n.vencimento, itens: 0, vl: 0, ab: 0 }); g.itens++; g.vl += Number(n.valorLiquido || 0); if (!n.pago) g.ab += Number(n.valorLiquido || 0); if ((n.vencimento || '') < (g.v || '9999')) g.v = n.vencimento; });
+    const porForn = {}; ns.forEach((n) => { const k = n.fornecedor || 'Sem fornecedor'; const g = porForn[k] || (porForn[k] = { f: k, notas: new Set(), vl: 0, ab: 0 }); g.notas.add(n.nf || 's/n'); g.vl += Number(n.valorLiquido || 0); if (!n.pago) g.ab += Number(n.valorLiquido || 0); });
     const est = S.produtos.filter((p) => (p.qtd || 0) > 0).map((p) => { const cu = custoUnit(p.id); return { nome: p.nome, saldo: Number(p.qtd), unid: p.unid, cu, valor: cu ? cu * p.qtd : null }; });
     const tl = ns.reduce((a, n) => a + Number(n.valorLiquido || 0), 0); const ab = ns.filter((n) => !n.pago).reduce((a, n) => a + Number(n.valorLiquido || 0), 0);
-    return { titulo: 'Valores e vencimentos', subtitulo: per + ' (data de emissão das notas) · CONFIDENCIAL',
-      colunas: [{ t: 'Emissão', k: 'd' }, { t: 'NF', k: 'nf' }, { t: 'Fornecedor', k: 'f' }, { t: 'Produto', k: 'p' }, { t: 'Qtd.', k: 'q', num: 1, casas: 2 }, { t: 'Unid.', k: 'u' }, { t: 'Valor bruto', k: 'vb', num: 1 }, { t: 'Valor líquido', k: 'vl', num: 1 }, { t: 'Vencimento', k: 'v' }, { t: 'Situação', k: 's' }],
+    return { titulo: 'Valores e vencimentos', subtitulo: per + (pelaVenc ? ' (pela data de vencimento)' : ' (pela data de entrada da nota)') + (REL.situ === 'aberto' ? ' · só em aberto' : REL.situ === 'pago' ? ' · só pagas' : '') + ' · CONFIDENCIAL',
+      colunas: [{ t: 'Entrada', k: 'd' }, { t: 'NF', k: 'nf' }, { t: 'Fornecedor', k: 'f' }, { t: 'Produto', k: 'p' }, { t: 'Qtd.', k: 'q', num: 1, casas: 2 }, { t: 'Unid.', k: 'u' }, { t: 'Valor bruto', k: 'vb', num: 1 }, { t: 'Valor líquido', k: 'vl', num: 1 }, { t: 'Vencimento', k: 'v' }, { t: 'Situação', k: 's' }],
       linhas: ns.map((n) => ({ d: dataBR(n.data), nf: n.nf, f: n.fornecedor, p: n.produtoNome, q: Number(n.qtd || 0), u: n.unid, vb: Number(n.valorBruto || 0), vl: Number(n.valorLiquido || 0), v: dataBR(n.vencimento), s: n.pago ? 'Pago' : 'Em aberto' })),
-      totais: [['Total líquido das notas', reais(tl)], ['Em aberto', reais(ab)], ['Valor do estoque atual', reais(est.reduce((a, x) => a + (x.valor || 0), 0))]],
-      resumo: { titulo: 'Valor do estoque atual (R$)', colunas: [{ t: 'Produto', k: 'nome' }, { t: 'Saldo', k: 'saldo', num: 1 }, { t: 'Unid.', k: 'unid' }, { t: 'R$/unid.', k: 'cu', num: 1 }, { t: 'Valor (R$)', k: 'valor', num: 1 }], linhas: est.sort((a, b) => (b.valor || 0) - (a.valor || 0)) } };
+      totais: [['Notas fiscais', String(Object.keys(porNota).length)], ['Total líquido das notas', reais(tl)], ['Em aberto', reais(ab)], ['Pago', reais(tl - ab)], ['Valor do estoque atual', reais(est.reduce((a, x) => a + (x.valor || 0), 0))]],
+      resumos: [
+        { titulo: 'Resumo por nota fiscal', colunas: [{ t: 'NF', k: 'nf' }, { t: 'Fornecedor', k: 'f' }, { t: 'Entrada', k: 'd' }, { t: 'Vencimento', k: 'v' }, { t: 'Itens', k: 'itens', num: 1, casas: 0 }, { t: 'Total (R$)', k: 'vl', num: 1 }, { t: 'Em aberto (R$)', k: 'ab', num: 1 }], linhas: Object.values(porNota).sort((a, b) => ((pelaVenc ? a.v : a.d) || '').localeCompare((pelaVenc ? b.v : b.d) || '')).map((g) => ({ ...g, d: dataBR(g.d), v: dataBR(g.v) })) },
+        { titulo: 'Resumo por fornecedor', colunas: [{ t: 'Fornecedor', k: 'f' }, { t: 'Notas', k: 'n', num: 1, casas: 0 }, { t: 'Total (R$)', k: 'vl', num: 1 }, { t: 'Em aberto (R$)', k: 'ab', num: 1 }], linhas: Object.values(porForn).sort((a, b) => b.vl - a.vl).map((g) => ({ f: g.f, n: g.notas.size, vl: g.vl, ab: g.ab })) },
+        { titulo: 'Valor do estoque atual (R$)', colunas: [{ t: 'Produto', k: 'nome' }, { t: 'Saldo', k: 'saldo', num: 1 }, { t: 'Unid.', k: 'unid' }, { t: 'R$/unid.', k: 'cu', num: 1 }, { t: 'Valor (R$)', k: 'valor', num: 1 }], linhas: est.sort((a, b) => (b.valor || 0) - (a.valor || 0)) }
+      ] };
   }
   return null;
 }
@@ -1464,7 +1554,7 @@ function cardAlertasFungicida() {
   const ativos = (S.alertasFung || []).filter((a) => a.ativo);
   const precisaAtivar = !ehApp() && 'Notification' in window && Notification.permission === 'default';
   if (!ativos.length && !precisaAtivar && !iosNaoInstalado()) return '';
-  return `<div class="card destaque"><h3>🧪 Alertas de fungicida</h3>
+  return `<div class="card destaque" id="alertas-fung"><h3>🧪 Alertas de fungicida</h3>
     ${ativos.map((a) => `<div class="linha"><span>${esc(a.talhao)} · ${esc(a.produtos.join(', '))}<small>aplicado em ${dataBR(a.data)} · vence em ${dataBR(a.vencimento)}</small></span></div>`).join('')}
     ${precisaAtivar ? '<button class="btn primario" data-acao="ativar-alertas">🔔 Ativar alertas no celular</button>' : ''}
     ${iosNaoInstalado() ? '<p class="aviso-ia">No iPhone, toque em Compartilhar › Adicionar à Tela de Início e abra o app por lá para receber os alertas.</p>' : ''}
@@ -1557,7 +1647,7 @@ async function sincronizarAlertas() {
 
 function cardSolicitacoes() {
   if (!isAdmin() || !S.solic.length) return '';
-  return `<div class="card destaque"><h3>🗑️ Pedidos de exclusão (${S.solic.length})</h3>
+  return `<div class="card destaque" id="solic"><h3>🗑️ Pedidos de exclusão (${S.solic.length})</h3>
     ${S.solic.map((x) => `<div class="linha"><span>${esc(x.descricao || '')}<small>Pedido por ${esc(x.usuarioNome || '')} · motivo: ${esc(x.motivo || '')}</small></span>
       <span class="acoes"><button class="mini perigo" data-aprovar-exc="${x.id}">aprovar</button><button class="mini" data-recusar-exc="${x.id}">recusar</button></span></div>`).join('')}</div>`;
 }
@@ -1613,10 +1703,14 @@ async function importar() {
 function ligarEventos() {
   $app.querySelectorAll('[data-aba]').forEach((b) => b.onclick = () => irPara(b.dataset.aba));
   $app.querySelectorAll('[data-ir]').forEach((b) => b.onclick = () => irPara(b.dataset.ir));
+  $app.querySelectorAll('[data-rolar]').forEach((b) => b.onclick = () => document.getElementById(b.dataset.rolar)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   const fRel = $app.querySelector('#fRel');
   if (fRel) {
     fRel.onchange = () => { const f = new FormData(fRel); REL.tipo = f.get('tipo'); if (f.get('de') !== null) REL.de = f.get('de'); if (f.get('ate') !== null) REL.ate = f.get('ate'); REL.talhao = f.get('talhao') || ''; render(); };
     fRel.querySelectorAll('[data-rel]').forEach((b) => b.onclick = () => gerarRelatorio(b.dataset.rel));
+    fRel.querySelectorAll('[data-rel-base]').forEach((b) => b.onclick = () => { REL.base = b.dataset.relBase; render(); });
+    fRel.querySelectorAll('[data-rel-situ]').forEach((b) => b.onclick = () => { REL.situ = b.dataset.relSitu; render(); });
+    fRel.querySelectorAll('[data-rel-per]').forEach((b) => b.onclick = () => { const p = PERIODOS_REL().find(([k]) => k === b.dataset.relPer); if (p) { REL.de = p[2]; REL.ate = p[3]; render(); } });
   }
   $app.querySelectorAll('[data-seg]').forEach((b) => b.onclick = () => { S.filtroSeg = b.dataset.seg; render(); });
   $app.querySelectorAll('[data-prod]').forEach((b) => b.onclick = () => detalheProduto(b.dataset.prod));
