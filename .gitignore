@@ -1,3 +1,7 @@
 node_modules/
 dist/
 android/
+
+# chave de assinatura (fica só nos Secrets do GitHub)
+*.keystore
+*.jks

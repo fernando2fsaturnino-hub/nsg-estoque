@@ -68,10 +68,14 @@ jobs:
           ./gradlew assembleRelease --no-daemon
 
       - name: Assinar APK
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
         run: |
+          echo "$KS_B64" | base64 -d > assinatura.keystore
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           "$BT/zipalign" -p -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk alinhado.apk
-          "$BT/apksigner" sign --ks assinatura.keystore --ks-pass pass:agrosatur123 --key-pass pass:agrosatur123 --ks-key-alias nsgestoque --out NSG-Estoque.apk alinhado.apk
+          "$BT/apksigner" sign --ks assinatura.keystore --ks-pass env:KS_PASS --key-pass env:KS_PASS --ks-key-alias nsgestoque --out NSG-Estoque.apk alinhado.apk
 
       - name: Disponibilizar APK para download
         uses: actions/upload-artifact@v5
