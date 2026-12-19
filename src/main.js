@@ -1498,16 +1498,39 @@ async function checarAlertasWeb() {
   }
 }
 
+// Pergunta uma vez por dia, ao abrir o app, se a pessoa quer receber os alertas
+let perguntouAlertas = false;
+function perguntarAlertas(aoAceitar) {
+  const dia = hoje();
+  if (perguntouAlertas || document.querySelector('.modal')) return;
+  try { if (localStorage.getItem('pergunta-alertas') === dia) return; localStorage.setItem('pergunta-alertas', dia); } catch (e) { /* sem armazenamento */ }
+  perguntouAlertas = true;
+  const { form, fechar } = modal('🔔 Alertas de fungicida', `
+    <p>Quer receber no celular o aviso de <b>fungicida</b> e dos <b>vencimentos entre aplicações</b>?</p>
+    <p class="aviso-ia">O aviso chega 12 dias depois de cada aplicação de fungicida no talhão, 3 dias antes de vencer o intervalo de 15 dias.</p>
+    <button class="btn primario" type="submit">Sim, quero receber</button>
+    <button class="btn" type="button" data-nao>Agora não</button>`, () => { aoAceitar(); });
+  form.querySelector('[data-nao]').onclick = fechar;
+}
+
 // App Android (Capacitor): agenda o aviso no próprio aparelho, para chegar mesmo com o app fechado
 async function sincronizarAlertas() {
   if (!S.carregado) return;
   const hojeISO = hoje();
   S.alertasFung = calcularAlertasFungicida({ aplicacoes: S.aplic, produtos: S.produtos, hoje: hojeISO });
-  if (!ehApp()) { checarAlertasWeb(); return; }
+  if (!ehApp()) {
+    if ('Notification' in window && Notification.permission === 'default') perguntarAlertas(ativarAlertasWeb);
+    checarAlertasWeb(); return;
+  }
   try {
-    let perm = await LocalNotifications.checkPermissions();
-    if (perm.display !== 'granted') perm = await LocalNotifications.requestPermissions();
-    if (perm.display !== 'granted') return;
+    const perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') {
+      if (perm.display !== 'denied') perguntarAlertas(async () => {
+        const r = await LocalNotifications.requestPermissions();
+        if (r.display === 'granted') { toast('Alertas ativados'); sincronizarAlertas(); } else toast('Permissão de notificação não concedida', 'erro');
+      });
+      return;
+    }
     const pend = await LocalNotifications.getPending();
     if (pend.notifications.length) await LocalNotifications.cancel({ notifications: pend.notifications.map((n) => ({ id: n.id })) });
     const agora = new Date();
