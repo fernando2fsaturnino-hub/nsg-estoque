@@ -87,7 +87,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" NSG-Estoque.apk \
+          gh release view "v1.0.${{ github.run_number }}" >/dev/null 2>&1 || gh release create "v1.0.${{ github.run_number }}" NSG-Estoque.apk \
             --title "NSG Estoque – versão 1.0.${{ github.run_number }}" \
             --notes "Baixe o arquivo NSG-Estoque.apk abaixo e envie para o celular." --latest
 
