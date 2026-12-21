@@ -1173,9 +1173,20 @@ function revisarAplicacoes(lista, foto, extra) {
 }
 
 // ---------------- Início e fim da aplicação no talhão (foto com hora) ----------------
+// A aplicação no talhão conta como lançada se os produtos foram lançados por ela
+// ou direto em Aplicações (mesmo talhão, com data entre o início e o dia seguinte ao fim).
+function opLancada(o) {
+  if (o.aplicacaoId) return true;
+  const ini = (o.inicio || '').slice(0, 10), fim = (o.fim || o.inicio || '').slice(0, 10);
+  if (!ini) return false;
+  const ate = somaDiasISO(fim, 1);
+  return S.aplic.some((a) => a.talhao === o.talhao && a.data >= ini && a.data <= ate);
+}
+const somaDiasISO = (iso, dias) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + dias); const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
+
 function cardOperacoes() {
   const and = S.oper.filter((o) => !o.fim);
-  const semLanc = podeLancar() ? S.oper.filter((o) => o.fim && !o.aplicacaoId && diasPara(o.fim.slice(0, 10)) >= -7) : [];
+  const semLanc = podeLancar() ? S.oper.filter((o) => o.fim && !opLancada(o) && diasPara(o.fim.slice(0, 10)) >= -7) : [];
   if (!and.length && !semLanc.length) return '';
   return `<div class="card destaque"><h3>⏱️ Aplicações no talhão</h3>
     ${and.map((o) => `<div class="linha"><span>▶️ ${esc(o.talhao)} · ${fmt(o.area, 1)} ha<small>Iniciada ${dataHoraBR(o.inicio)} · ${esc(o.operador || o.usuarioNome || '')}</small></span>${podeLancar() ? `<button class="mini" data-finalizar-op="${o.id}">⏹ finalizar</button>` : ''}</div>`).join('')}
@@ -1190,7 +1201,7 @@ function listaOperacoes() {
       <small>Início ${dataHoraBR(o.inicio)}${o.fim ? ` · Fim ${dataHoraBR(o.fim)} · <b>${duracaoTxt(o.inicio, o.fim)}</b>` : ' · em andamento'} · ${esc(o.operador || o.usuarioNome || '')}</small>
       ${o.justificativa ? `<small>Motivo da demora: ${esc(o.justificativa)}</small>` : ''}${o.obsFim ? `<small>Obs.: ${esc(o.obsFim)}</small>` : ''}</span>
       <span class="acoes">${o.fotoInicioId ? `<button class="mini" data-op-foto="${o.fotoInicioId}">📷 início</button>` : ''}${o.fotoFimId ? `<button class="mini" data-op-foto="${o.fotoFimId}">📷 fim</button>` : ''}
-      ${!o.fim && podeLancar() ? `<button class="mini" data-finalizar-op="${o.id}">⏹ finalizar</button>` : ''}${o.fim && !o.aplicacaoId && podeLancar() ? `<button class="mini" data-lancar-op="${o.id}">lançar produtos</button>` : ''}
+      ${!o.fim && podeLancar() ? `<button class="mini" data-finalizar-op="${o.id}">⏹ finalizar</button>` : ''}${o.fim && !opLancada(o) && podeLancar() ? `<button class="mini" data-lancar-op="${o.id}">lançar produtos</button>` : ''}
       ${isAdmin() ? `<button class="x" data-excluir-op="${o.id}">✕</button>` : ''}</span></div>`).join('')}
   </div>`;
 }
