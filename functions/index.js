@@ -3,7 +3,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
-import { calcularAlertasFungicida, textoAlerta, DIAS_ALERTA, DIAS_VENCIMENTO } from './alerta-fungicida.js';
+import { calcularAlertasFungicida, textoAlerta } from './alerta-fungicida.js';
 
 initializeApp();
 const db = getFirestore();
@@ -21,13 +21,13 @@ export const alertasFungicida = onSchedule(
     const produtos = prodSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const tokens = tokSnap.docs.map((d) => d.id);
     const alertas = calcularAlertasFungicida({ aplicacoes, produtos, hoje })
-      .filter((a) => a.alerta === hoje && a.diasParaVencer >= 0);
+      .filter((a) => a.ativo);
     if (!tokens.length) return;
 
     for (const a of alertas) {
-      const ref = db.collection('alertasEnviados').doc(a.id.replace(/[/|]/g, '_'));
+      const ref = db.collection('alertasEnviados').doc((a.id + '|' + hoje).replace(/[/|]/g, '_'));
       if ((await ref.get()).exists) continue; // já enviado
-      const { titulo, corpo } = textoAlerta(a, DIAS_VENCIMENTO - DIAS_ALERTA);
+      const { titulo, corpo } = textoAlerta(a, hoje);
       for (let i = 0; i < tokens.length; i += 500) {
         const lote = tokens.slice(i, i + 500);
         const resp = await getMessaging().sendEachForMulticast({

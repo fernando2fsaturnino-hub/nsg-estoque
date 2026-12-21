@@ -16,7 +16,7 @@ import { lerFoto, fotoParaLeitura, mensagemErro } from './leitura.js';
 import { recortarFoto } from './recorte.js';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { registrarPush } from './push.js';
-import { calcularAlertasFungicida, textoAlerta, idNotificacao, DIAS_ALERTA, DIAS_VENCIMENTO } from './alerta-fungicida.js';
+import { calcularAlertasFungicida, textoAlerta, idNotificacao, diasDeAviso } from './alerta-fungicida.js';
 // Catálogo (≈5.700 produtos) carregado em segundo plano para não atrasar a abertura do app.
 let CATALOGO = [];
 import('./catalogo.js').then((m) => { CATALOGO = m.CATALOGO; }).catch(() => {});
@@ -1555,7 +1555,7 @@ function cardAlertasFungicida() {
   const precisaAtivar = !ehApp() && 'Notification' in window && Notification.permission === 'default';
   if (!ativos.length && !precisaAtivar && !iosNaoInstalado()) return '';
   return `<div class="card destaque" id="alertas-fung"><h3>🧪 Alertas de fungicida</h3>
-    ${ativos.map((a) => `<div class="linha"><span>${esc(a.talhao)} · ${esc(a.produtos.join(', '))}<small>aplicado em ${dataBR(a.data)} · vence em ${dataBR(a.vencimento)}</small></span></div>`).join('')}
+    ${ativos.map((a) => `<div class="linha"><span>${esc(a.talhao)} · ${esc(a.produtos.join(', '))}<small>${a.proxima}ª aplicação vence em ${dataBR(a.vencimento)} · última entrada ${dataBR(a.data)}</small></span></div>`).join('')}
     ${precisaAtivar ? '<button class="btn primario" data-acao="ativar-alertas">🔔 Ativar alertas no celular</button>' : ''}
     ${iosNaoInstalado() ? '<p class="aviso-ia">No iPhone, toque em Compartilhar › Adicionar à Tela de Início e abra o app por lá para receber os alertas.</p>' : ''}
   </div>`;
@@ -1577,9 +1577,9 @@ async function checarAlertasWeb() {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   registrarAparelho();
   const hojeISO = hoje();
-  for (const a of (S.alertasFung || []).filter((x) => x.ativo && x.alerta === hojeISO)) {
+  for (const a of (S.alertasFung || []).filter((x) => x.ativo)) {
     if (localStorage.getItem(chaveVisto(a, hojeISO))) continue;
-    const { titulo, corpo } = textoAlerta(a, a.diasParaVencer);
+    const { titulo, corpo } = textoAlerta(a, hojeISO);
     try {
       const reg = await navigator.serviceWorker?.ready;
       reg ? reg.showNotification(titulo, { body: corpo, icon: './icone.png', tag: a.id }) : new Notification(titulo, { body: corpo, icon: './icone.png' });
@@ -1626,18 +1626,18 @@ async function sincronizarAlertas() {
     const agora = new Date();
     const aAgendar = [];
     for (const a of S.alertasFung) {
-      if (a.diasParaVencer < 0) continue;
-      const restantes = DIAS_VENCIMENTO - DIAS_ALERTA;
-      const { titulo, corpo } = textoAlerta(a, restantes);
-      const id = idNotificacao(a.id);
-      if (a.alerta > hojeISO) {
-        const [y, m, d] = a.alerta.split('-').map(Number);
-        aAgendar.push({ id, title: titulo, body: corpo, schedule: { at: new Date(y, m - 1, d, 8, 0, 0), allowWhileIdle: true } });
-      } else if (a.alerta === hojeISO && !localStorage.getItem(chaveVisto(a, hojeISO))) {
-        const oito = new Date(); oito.setHours(8, 0, 0, 0);
-        const quando = oito > agora ? oito : new Date(agora.getTime() + 5000);
-        aAgendar.push({ id, title: titulo, body: corpo, schedule: { at: quando, allowWhileIdle: true } });
-        localStorage.setItem(chaveVisto(a, hojeISO), '1');
+      for (const dia of diasDeAviso(a, hojeISO)) {
+        const { titulo, corpo } = textoAlerta(a, dia);
+        const id = idNotificacao(a.id + '|' + dia);
+        if (dia > hojeISO) {
+          const [y, m, d] = dia.split('-').map(Number);
+          aAgendar.push({ id, title: titulo, body: corpo, schedule: { at: new Date(y, m - 1, d, 8, 0, 0), allowWhileIdle: true } });
+        } else if (!localStorage.getItem(chaveVisto(a, hojeISO))) {
+          const oito = new Date(); oito.setHours(8, 0, 0, 0);
+          const quando = oito > agora ? oito : new Date(agora.getTime() + 5000);
+          aAgendar.push({ id, title: titulo, body: corpo, schedule: { at: quando, allowWhileIdle: true } });
+          localStorage.setItem(chaveVisto(a, hojeISO), '1');
+        }
       }
     }
     if (aAgendar.length) await LocalNotifications.schedule({ notifications: aAgendar });
