@@ -222,3 +222,21 @@ label.check input { width: auto; }
 .clima-dias small:first-child { text-transform: capitalize; }
 .clima-dias span { display: block; font-size: 22px; margin: 2px 0; }
 .clima-dias b { font-size: 14px; } .clima-dias i { font-style: normal; font-weight: 400; color: var(--cinza); }
+
+/* Seleção de vários talhões na aplicação */
+.ts { border: 1px solid var(--borda); border-radius: 12px; padding: 10px; margin: 12px 0 4px; }
+.ts-cab b { display: block; font-size: 15px; } .ts-cab small { color: var(--cinza); font-size: 12px; }
+.ts [data-ts-busca] { margin-top: 8px; }
+.ts-lista { max-height: 300px; overflow-y: auto; margin: 8px 0; }
+.ts-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 0 8px; border-radius: 10px; }
+.ts-linha.marcado { background: #eef7e8; }
+.ts-linha label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 0; font-size: 15px; color: var(--texto); }
+.ts-linha label input { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--verde2); }
+.ts-linha small { display: block; color: var(--cinza); font-size: 12px; }
+.ts-area { flex: none; font-size: 13px; color: var(--cinza); white-space: nowrap; }
+.ts-area input { width: 78px; padding: 8px; text-align: right; }
+.ts-total { border-top: 1px solid var(--borda); padding-top: 8px; font-size: 14px; color: var(--cinza); }
+.ts-total b { color: var(--verde); font-size: 16px; } .ts-total small { display: block; font-size: 12px; }
+/* Foto guardada esperando leitura */
+.linha .ler-foto { margin: 0; padding: 11px 14px; flex: none; }
+.espera-net { flex: none; color: #8a6300 !important; }

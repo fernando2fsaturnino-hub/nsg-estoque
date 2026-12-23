@@ -221,6 +221,8 @@ let rafPend = false;
 function agendarRender() { if (rafPend) return; rafPend = true; requestAnimationFrame(() => { rafPend = false; if (!document.querySelector('.modal')) render(); }); }
 
 window.addEventListener('online', () => { S.online = true; agendarRender(); });
+const conferirNet = () => { if (document.visibilityState === 'visible' && S.online !== navigator.onLine) window.dispatchEvent(new Event(navigator.onLine ? 'online' : 'offline')); };
+document.addEventListener('visibilitychange', conferirNet); window.addEventListener('pageshow', conferirNet); setInterval(conferirNet, 5000);
 window.addEventListener('offline', () => { S.online = false; agendarRender(); });
 
 // ---------------- Layout ----------------
@@ -346,8 +348,8 @@ function telaInicio() {
     ${cardSolicitacoes()}
     ${cardOperacoes()}
     ${S.pend.length ? `<div class="card destaque" id="pend-foto"><h3>📷 Lançamentos por foto aguardando (${S.pend.length})</h3>
-      ${S.pend.map((p) => `<div class="linha"><span>${({ entrada: 'Entrada', devolucao: 'Devolução', nota: 'Nota fiscal', aplicacao: 'Caderno de aplicação' })[p.tipo] || 'Saída'} · ${dataBR(p.data)}<small>${esc(p.nota || 'sem observação')} · ${esc(p.usuarioNome || '')}</small></span>
-        <span class="acoes"><button class="mini" data-pend-foto="${p.fotoId}">ver</button>${podeLancar() && p.tipo !== 'saida' ? `<button class="mini" data-pend-ler="${p.id}">🤖 ler</button>` : ''}${podeLancar() ? `<button class="mini" data-pend-lancar="${p.id}">lançar</button>` : ''}${isAdmin() ? `<button class="x" data-pend-descartar="${p.id}">✕</button>` : ''}</span></div>`).join('')}</div>` : ''}
+      ${S.pend.map((p) => `<div class="linha"><span data-pend-foto="${p.id}">${({ entrada: 'Entrada', devolucao: 'Devolução', nota: 'Nota fiscal', aplicacao: 'Caderno de aplicação' })[p.tipo] || 'Saída'} · ${dataBR(p.data)}<small>${p.nota ? esc(p.nota) + ' · ' : ''}${esc(p.usuarioNome || '')} · toque para ver a foto</small></span>
+        ${!podeLancar() ? '' : p.tipo === 'saida' ? `<button class="btn mini-btn" data-pend-lancar="${p.id}">Lançar saída</button>` : S.online ? `<button class="btn primario mini-btn ler-foto" data-pend-ler="${p.id}">🤖 Ler foto</button>` : '<small class="espera-net">📶 esperando internet</small>'}</div>`).join('')}</div>` : ''}
     ${t ? `<div class="card"><h3>Tanque de diesel</h3><div class="barra"><div style="width:${pct ?? 0}%"></div></div>
       <p><b>${fmt(t.saldo, 0)} L</b>${t.capacidade ? ` de ${fmt(t.capacidade, 0)} L` : ''}</p></div>` : ''}
     <div class="card"><h3>Validades (até 90 dias) <button class="mini" data-ir="vencimentos">ver todos</button></h3>
@@ -770,6 +772,11 @@ function comprimirFoto(file, max = 1100, q = 0.62) {
     img.onerror = erro; img.src = url;
   });
 }
+// foto que vai ficar esperando para ser lida depois: maior, para o robô enxergar bem (limite do banco: 1 MB)
+async function fotoParaEnviar(file) {
+  for (const [max, q] of [[1700, 0.72], [1600, 0.55], [1400, 0.45]]) { const d = await fotoParaLeitura(file, max, q); if (d.length < 900000) return d; }
+  return comprimirFoto(file);
+}
 function blocoFoto() {
   return `<div class="foto-box"><div class="foto-btns">
       <label class="btn">📷 Tirar foto<input type="file" accept="image/*" capture="environment" data-foto hidden></label>
@@ -783,7 +790,7 @@ function botaoRecorte(img, fn) {
 }
 function ligarFoto(form, estado) {
   const mostrar = async (f) => {
-    estado.arquivo = f; estado.foto = await comprimirFoto(f);
+    estado.arquivo = f; estado.foto = await comprimirFoto(f); estado.fotoEnvio = await fotoParaEnviar(f).catch(() => estado.foto);
     const im = form.querySelector('.foto-prev'); im.src = estado.foto; im.hidden = false;
     botaoRecorte(im, async () => { const c = await recortarFoto(estado.arquivo); if (c && c !== estado.arquivo) mostrar(c); });
   };
@@ -797,10 +804,11 @@ function salvarFoto(b, dataUrl, info) {
   b.set(ref, { img: dataUrl, ...info, ...quem(), criadoEm: serverTimestamp() });
   return ref.id;
 }
-async function verFoto(fotoId, titulo = 'Foto') {
+async function verFoto(fotoId, titulo = 'Foto', extra = null) {
   const m = document.createElement('div'); m.className = 'modal visor';
-  m.innerHTML = `<div class="sheet"><div class="sheet-cab"><h3>${esc(titulo)}</h3><button class="x">✕</button></div><p class="cinza-txt">Carregando foto...</p></div>`;
+  m.innerHTML = `<div class="sheet"><div class="sheet-cab"><h3>${esc(titulo)}</h3><button class="x">✕</button></div><p class="cinza-txt">Carregando foto...</p>${extra ? `<button type="button" class="btn largo perigo-btn" data-extra>${extra.txt}</button>` : ''}</div>`;
   document.body.appendChild(m); m.querySelector('.x').onclick = () => m.remove(); m.onclick = (e) => { if (e.target === m) m.remove(); };
+  if (extra) m.querySelector('[data-extra]').onclick = () => { if (extra.fn() !== false) m.remove(); };
   try { const d = await getDoc(doc(db, 'fotos', fotoId)); m.querySelector('p').outerHTML = d.exists() ? `<img src="${d.data().img}" class="foto-grande">` : '<p>Foto não encontrada (pode estar sincronizando).</p>'; }
   catch { m.querySelector('p').textContent = 'Sem internet para carregar a foto.'; }
 }
@@ -843,7 +851,7 @@ function formMovimento(tipo, produtoId = '', pendente = null) {
     if (estado.modo === 'foto' && !temDados) {
       if (!estado.foto) { toast('Tire ou escolha a foto', 'erro'); return false; }
       const b = writeBatch(db);
-      const fotoId = salvarFoto(b, estado.foto, { tipo });
+      const fotoId = salvarFoto(b, estado.fotoEnvio || estado.foto, { tipo });
       b.set(doc(collection(db, 'pendentes')), { tipo, fotoId, data: f.get('data'), nota: f.get('obs') || '', ...quem(), criadoEm: serverTimestamp() });
       gravar(b, 'Foto enviada – aguardando lançamento');
       return;
@@ -874,7 +882,9 @@ function formMovimento(tipo, produtoId = '', pendente = null) {
       const vd = num(f.get('vdev'));
       if (!isNaN(vd) && vd > 0) notaDevolucao(b, { p, q, vd, nfDev: f.get('nf') || '', nfOrig: f.get('nforig') || '', fornecedor: f.get('fornecedor') || '', data: f.get('data'), movId: mref.id, destino: f.get('destino') });
     }
-    if (pendente) b.delete(doc(db, 'pendentes', pendente.id));
+    const maisUm = pendente && tipo !== 'saida' && confirm('Falta lançar outro produto desta mesma nota?\n\nOK = lançar o próximo\nCANCELAR = terminei esta nota');
+    if (pendente && !maisUm) b.delete(doc(db, 'pendentes', pendente.id));
+    if (maisUm) setTimeout(() => formMovimento(tipo, '', pendente), 400);
     gravar(b, tipo === 'ajuste' ? `Estoque ajustado para ${fmt(q, 2)} ${p.unid}` : tipo === 'devolucao' ? 'Devolução/venda lançada – estoque atualizado' : 'Lançamento salvo');
   });
   const sel = form.querySelector('[name=produto]');
@@ -914,19 +924,48 @@ function detalheMov(id) {
   const ex = m.querySelector('[data-ex]'); if (ex) ex.onclick = () => { m.remove(); document.body.classList.remove('travado'); excluirMov(id); };
 }
 
+// ---------------- Seleção de um ou mais talhões ----------------
+// Cada talhão marcado tem a sua área (já vem com a do cadastro e pode ser corrigida se a aplicação foi parcial).
+function blocoTalhoes(marcados = []) {
+  const doCad = S.talhoes.map((t) => ({ nome: t.nome, area: Number(t.area) || 0 }));
+  const lidos = marcados.filter((x) => x.nome && x.nome !== 'Outro' && !doCad.some((t) => t.nome === x.nome)).map((x) => ({ nome: x.nome, area: 0, lido: true }));
+  const linhas = [...lidos, ...doCad, { nome: 'Outro', area: 0 }];
+  return `<div class="ts" data-ts-bloco>
+    <div class="ts-cab"><b>Talhões aplicados</b><small>Marque todos os que receberam esta aplicação</small></div>
+    ${linhas.length > 10 ? '<input type="search" data-ts-busca placeholder="🔎 Buscar talhão" autocomplete="off">' : ''}
+    <div class="ts-lista">${linhas.map((t) => { const mk = marcados.find((x) => x.nome === t.nome);
+      return `<div class="ts-linha${mk ? ' marcado' : ''}" data-ts-nome="${esc(t.nome)}"><label><input type="checkbox" data-ts-chk ${mk ? 'checked' : ''}><span>${esc(t.nome)}<small>${t.lido ? 'lido da foto, fora do cadastro' : t.area ? fmt(t.area, 2) + ' ha' : ''}</small></span></label>
+        <span class="ts-area" ${mk ? '' : 'hidden'}><input data-ts-area inputmode="decimal" aria-label="Área aplicada em ${esc(t.nome)} (ha)" value="${numBR((mk && mk.area > 0 ? mk.area : t.area) || '')}"> ha</span></div>`; }).join('')}</div>
+    <div class="ts-total" data-ts-total></div></div>`;
+}
+const talhoesMarcados = (form) => [...form.querySelectorAll('.ts-linha')].filter((l) => l.querySelector('[data-ts-chk]').checked)
+  .map((l) => ({ nome: l.dataset.tsNome, area: num(l.querySelector('[data-ts-area]').value) }));
+const somaArea = (ts) => Math.round(ts.reduce((a, t) => a + (t.area > 0 ? t.area : 0), 0) * 1000) / 1000;
+function ligarTalhoes(form) {
+  const total = () => { const ts = talhoesMarcados(form);
+    form.querySelector('[data-ts-total]').innerHTML = !ts.length ? 'Nenhum talhão marcado' : `<b>${ts.length} ${ts.length > 1 ? 'talhões' : 'talhão'} · ${fmt(somaArea(ts), 2)} ha</b>${ts.length > 1 ? '<small>Fica um registro para cada talhão, com a baixa pela área de cada um.</small>' : ''}`; };
+  form.querySelectorAll('.ts-linha').forEach((l) => { const c = l.querySelector('[data-ts-chk]');
+    c.addEventListener('change', () => { l.classList.toggle('marcado', c.checked); l.querySelector('.ts-area').hidden = !c.checked; total(); });
+    l.querySelector('[data-ts-area]').addEventListener('input', total); });
+  const bs = form.querySelector('[data-ts-busca]');
+  if (bs) { const n = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    bs.oninput = () => form.querySelectorAll('.ts-linha').forEach((l) => { l.hidden = !n(l.dataset.tsNome).includes(n(bs.value.trim())); });
+    bs.onkeydown = (e) => { if (e.key === 'Enter') e.preventDefault(); }; }
+  total();
+}
+
 function formAplicacao(pre = null) {
   if (pre && !Array.isArray(pre.itens)) pre = null;
   const linhaItem = (i) => `<div class="item-aplic" data-i="${i}"><select name="p${i}">${optProdutos()}</select><input name="d${i}" inputmode="decimal" placeholder="dose/ha"><span class="cons" id="c${i}"></span></div>`;
   const naoAchou = (pre?.itens || []).filter((i) => !prodPorId(i.produtoId)).map((i) => i.descricao).filter(Boolean);
-  const talhaoLido = pre?.talhao && !S.talhoes.some((t) => t.nome === pre.talhao) ? pre.talhao : '';
+  const marcados = pre?.talhoes || (pre?.talhao ? [{ nome: pre.talhao, area: Number(pre.area) || 0 }] : []);
   const corpo = `
     ${pre ? `${pre.comp?.fotoId || pre.comp?.foto ? '<button type="button" class="btn mini-btn" data-ver-foto-ap>📷 Ver a foto</button>' : ''}
       ${pre.lido ? '<p class="aviso-ia">🤖 Dados lidos da foto. <b>Confira tudo antes de salvar.</b></p>' : ''}
       ${naoAchou.length ? `<p class="aviso-ia">Não identifiquei no cadastro: <b>${naoAchou.map(esc).join(', ')}</b>. Escolha o produto nas linhas vazias.</p>` : ''}
       ${pre.operacaoId && !pre.lido ? '<label class="btn largo">🤖 Ler a página do caderno (foto)<input type="file" accept="image/*" data-ler-cad-op hidden></label>' : ''}` : '<button type="button" class="btn largo" data-ler-caderno>🤖 Preencher pela foto do caderno</button>'}
-    <div class="dupla"><label>Data<input type="date" name="data" value="${hoje()}" required></label>
-    <label>Área (ha)<input name="area" inputmode="decimal" required></label></div>
-    <label>Talhão<select name="talhao" required><option value="">Selecione... (total ${fmt(S.talhoes.reduce((s, t) => s + (Number(t.area) || 0), 0), 1)} ha)</option>${S.talhoes.map((t) => `<option value="${esc(t.nome)}" data-area="${t.area}">${esc(t.nome)} (${fmt(t.area, 1)} ha)</option>`).join('')}${talhaoLido ? `<option value="${esc(talhaoLido)}">${esc(talhaoLido)} (lido da foto)</option>` : ''}<option value="Outro">Outro</option></select></label>
+    <label>Data<input type="date" name="data" value="${hoje()}" required></label>
+    ${blocoTalhoes(marcados)}
     <div class="dupla"><label>Máquina<select name="maquina"><option value="">–</option>${S.maquinas.map((m) => `<option>${esc(m.nome)}</option>`).join('')}</select></label>
     <label>Vazão (L/ha)<input name="vazao" inputmode="decimal"></label></div>
     <label>Operador<input name="operador"></label>
@@ -937,44 +976,52 @@ function formAplicacao(pre = null) {
     <button class="btn primario largo">Salvar aplicação e dar baixa</button>`;
   let n = Math.max(3, pre?.itens?.length || 0);
   const { form, fechar } = modal(pre?.titulo || 'Nova aplicação', corpo, (f) => {
-    const area = num(f.get('area')); if (!(area > 0)) { toast('Informe a área', 'erro'); return false; }
+    const ts = talhoesMarcados(form);
+    if (!ts.length) { toast('Marque pelo menos um talhão', 'erro'); return false; }
+    const semArea = ts.find((t) => !(t.area > 0)); if (semArea) { toast(`Informe a área aplicada em ${semArea.nome}`, 'erro'); return false; }
     const itens = [];
     for (let i = 0; i < n; i++) {
       const p = prodPorId(f.get('p' + i)); const d = num(f.get('d' + i));
-      if (p && d > 0) itens.push({ produtoId: p.id, produtoNome: p.nome, unid: p.unid, dose: d, consumo: Math.round(d * area * 1000) / 1000 });
+      if (p && d > 0) itens.push({ produtoId: p.id, produtoNome: p.nome, unid: p.unid, dose: d });
     }
     if (!itens.length) { toast('Inclua ao menos um produto com dose', 'erro'); return false; }
-    const falta = itens.filter((it) => it.consumo > (prodPorId(it.produtoId).qtd || 0));
-    if (falta.length && !confirm('Saldo insuficiente para: ' + falta.map((x) => x.produtoNome).join(', ') + '. Salvar mesmo assim?')) return false;
+    if (ts.length * (itens.length + 1) + itens.length > 450) { toast('Muitos talhões de uma vez. Lance em duas partes.', 'erro'); return false; }
+    const mil = (x) => Math.round(x * 1000) / 1000;
+    const registros = ts.map((t) => ({ t, itens: itens.map((it) => ({ ...it, consumo: mil(it.dose * t.area) })) }));
+    const baixa = {}; // total de cada produto, somando os talhões
+    registros.forEach((r) => r.itens.forEach((it) => { baixa[it.produtoId] = mil((baixa[it.produtoId] || 0) + it.consumo); }));
+    const falta = Object.keys(baixa).filter((id) => baixa[id] > (prodPorId(id).qtd || 0));
+    if (falta.length && !confirm('Saldo insuficiente para: ' + falta.map((id) => prodPorId(id).nome).join(', ') + '. Salvar mesmo assim?')) return false;
     const b = writeBatch(db);
-    const aref = doc(collection(db, 'aplicacoes'));
-    const base = { data: f.get('data'), talhao: f.get('talhao'), area, maquina: f.get('maquina') || '', vazao: num(f.get('vazao')) || null, operador: f.get('operador') || '', obs: f.get('obs') || '' };
+    const base = { data: f.get('data'), maquina: f.get('maquina') || '', vazao: num(f.get('vazao')) || null, operador: f.get('operador') || '' };
     let fotoId = '';
     if (pre?.comp) { if (!pre.comp.fotoId && pre.comp.foto) pre.comp.fotoId = salvarFoto(b, pre.comp.foto, { tipo: 'aplicacao' }); fotoId = pre.comp.fotoId || ''; }
-    const extra = { ...(fotoId ? { fotoId } : {}), ...(pre?.operacaoId ? { operacaoId: pre.operacaoId } : {}), ...(pre?.lido ? { lidoPorFoto: true } : {}) };
-    b.set(aref, { ...base, itens, ...extra, ...quem(), criadoEm: serverTimestamp() });
-    if (pre?.operacaoId) b.update(doc(db, 'operacoes', pre.operacaoId), { aplicacaoId: aref.id });
-    itens.forEach((it) => {
-      b.set(doc(collection(db, 'movimentos')), { tipo: 'aplicacao', aplicacaoId: aref.id, produtoId: it.produtoId, produtoNome: it.produtoNome, unid: it.unid, qtd: it.consumo, data: base.data, talhao: base.talhao, obs: `${fmt(it.dose, 3)} ${it.unid}/ha em ${fmt(area, 1)} ha`, ...quem(), criadoEm: serverTimestamp() });
-      b.update(doc(db, 'produtos', it.produtoId), { qtd: increment(-it.consumo), atualizadoEm: serverTimestamp() });
+    // início/fim no talhão: a ligação e os horários valem só para o talhão daquela operação
+    const iOp = pre?.operacaoId ? Math.max(0, ts.findIndex((t) => t.nome === pre.talhao)) : -1;
+    const obsTxt = f.get('obs') || '';
+    registros.forEach((r, i) => {
+      const aref = doc(collection(db, 'aplicacoes')); const talhao = r.t.nome; const area = r.t.area;
+      const obs = pre?.operacaoId && i !== iOp && pre.obs ? obsTxt.replace(pre.obs, '').replace(/^[ ·]+/, '') : obsTxt;
+      b.set(aref, { ...base, talhao, area, obs, itens: r.itens, ...(fotoId ? { fotoId } : {}), ...(i === iOp ? { operacaoId: pre.operacaoId } : {}), ...(pre?.lido ? { lidoPorFoto: true } : {}), ...quem(), criadoEm: serverTimestamp() });
+      if (i === iOp) b.update(doc(db, 'operacoes', pre.operacaoId), { aplicacaoId: aref.id });
+      r.itens.forEach((it) => b.set(doc(collection(db, 'movimentos')), { tipo: 'aplicacao', aplicacaoId: aref.id, produtoId: it.produtoId, produtoNome: it.produtoNome, unid: it.unid, qtd: it.consumo, data: base.data, talhao, obs: `${fmt(it.dose, 3)} ${it.unid}/ha em ${fmt(area, 2)} ha`, ...quem(), criadoEm: serverTimestamp() }));
     });
-    gravar(b, `Aplicação salva – baixa de ${itens.length} produto(s)`);
+    Object.keys(baixa).forEach((id) => b.update(doc(db, 'produtos', id), { qtd: increment(-baixa[id]), atualizadoEm: serverTimestamp() }));
+    gravar(b, `Aplicação salva em ${ts.length > 1 ? ts.length + ' talhões' : ts[0].nome} – baixa de ${Object.keys(baixa).length} produto(s)`);
     if (pre?.depois) setTimeout(pre.depois, 400);
   });
   const atualiza = () => {
-    const area = num(form.area.value);
+    const ts = talhoesMarcados(form); const area = somaArea(ts);
     for (let i = 0; i < n; i++) {
       const p = prodPorId(form['p' + i]?.value); const d = num(form['d' + i]?.value); const c = form.querySelector('#c' + i);
-      if (c) c.textContent = p && d > 0 && area > 0 ? `= ${fmt(d * area, 2)} ${p.unid}` : p ? p.unid + '/ha' : '';
+      if (c) c.textContent = p && d > 0 && area > 0 ? `= ${fmt(d * area, 2)} ${p.unid}${ts.length > 1 ? ' nos ' + ts.length + ' talhões' : ''}` : p ? p.unid + '/ha' : '';
     }
   };
-  form.talhao.onchange = () => { const o = form.talhao.selectedOptions[0]; if (o?.dataset.area) form.area.value = String(o.dataset.area).replace('.', ','); atualiza(); };
+  ligarTalhoes(form);
   form.addEventListener('input', atualiza); form.addEventListener('change', atualiza);
   form.querySelector('#maisItem').onclick = () => { form.querySelector('#itens').insertAdjacentHTML('beforeend', linhaItem(n)); n++; };
   if (pre) {
     if (dataOk(pre.data)) form.data.value = pre.data;
-    if (pre.talhao) { form.talhao.value = S.talhoes.some((t) => t.nome === pre.talhao) ? pre.talhao : (talhaoLido || 'Outro'); }
-    if (pre.area > 0) form.area.value = numBR(pre.area); else if (form.talhao.selectedOptions[0]?.dataset.area) form.area.value = numBR(form.talhao.selectedOptions[0].dataset.area);
     if (pre.vazao > 0) form.vazao.value = numBR(pre.vazao);
     if (pre.maquina) form.maquina.value = pre.maquina;
     if (pre.operador) form.operador.value = pre.operador;
@@ -1014,6 +1061,14 @@ function notaDevolucao(b, { p, q, vd, nfDev, nfOrig, fornecedor, data, movId, de
     produtoId: p.id, produtoNome: p.nome + ' (devolução)', qtd: -q, unid: p.unid, valorBruto: -vd, valorLiquido: -vd, valorUnit: q ? vd / q : null,
     vencimento: orig ? orig.vencimento || '' : '', pago: orig ? !!orig.pago : true, movimentoId: movId, ...quem(), criadoEm: serverTimestamp() });
 }
+function lancarPendenteDigitado(p) {
+  if (p.tipo === 'aplicacao') formAplicacao({ comp: { fotoId: p.fotoId }, itens: [], depois: () => apagarPendente(p.id) });
+  else formMovimento(p.tipo === 'nota' ? 'entrada' : p.tipo, '', p);
+}
+function descartarPendente(p) {
+  if (!confirm('Descartar esta foto sem lançar?')) return false;
+  const b = writeBatch(db); b.delete(doc(db, 'pendentes', p.id)); if (p.fotoId) b.delete(doc(db, 'fotos', p.fotoId)); gravar(b, 'Foto descartada');
+}
 function apagarPendente(id) { const b = writeBatch(db); b.delete(doc(db, 'pendentes', id)); b.commit().catch(() => {}); }
 
 // ---------------- Leitura automática de fotos (IA) ----------------
@@ -1046,7 +1101,7 @@ function leitorFoto(tipoIni = 'nota') {
     if (!estado.foto) return toast('Tire ou escolha a foto', 'erro');
     const b = writeBatch(db);
     const tipo = estado.tipo === 'caderno' ? 'aplicacao' : 'nota';
-    const fotoId = salvarFoto(b, estado.foto, { tipo });
+    const fotoId = salvarFoto(b, estado.fotoEnvio || estado.foto, { tipo });
     b.set(doc(collection(db, 'pendentes')), { tipo, fotoId, data: hoje(), nota: '', ...quem(), criadoEm: serverTimestamp() });
     gravar(b, 'Foto enviada – aguardando lançamento'); fechar();
   };
@@ -1062,32 +1117,36 @@ async function executarLeitura(tipo, fotoGrande, fotoPequena, extra) {
     if (tipo === 'caderno') revisarAplicacoes(r.aplicacoes || [], fotoPequena, extra);
     else if (tipo === 'produto') revisarProdutos(r.produtos || [], extra);
     else revisarNota(r, fotoPequena, extra);
-  } catch (e) { console.error(e); m.remove(); avisoErroLeitura(e, tipo); }
+  } catch (e) { console.error(e); m.remove(); avisoErroLeitura(e, tipo, extra); }
 }
 
-function avisoErroLeitura(e, tipo = 'nota') {
+function avisoErroLeitura(e, tipo = 'nota', extra = {}) {
+  const pend = extra?.pendenteId ? S.pend.find((x) => x.id === extra.pendenteId) : null;
   const m = document.createElement('div'); m.className = 'modal';
   m.innerHTML = `<div class="sheet"><div class="sheet-cab"><h3>⚠️ Não foi possível ler</h3><button class="x">✕</button></div>
-    <p>${esc(mensagemErro(e))}</p><p class="cinza-txt">Você pode lançar digitado ou usar "Só enviar a foto". Se o erro continuar, tire um print desta tela e mande para a AgroSatur.</p>
+    <p>${esc(mensagemErro(e))}</p><p class="cinza-txt">${pend ? 'A foto continua guardada na tela inicial.' : 'Você pode lançar digitado ou usar "Só enviar a foto".'} Se o erro continuar, tire um print desta tela e mande para a AgroSatur.</p>
     <details><summary class="cinza-txt">Detalhe técnico</summary><small style="word-break:break-all">${esc(String(e?.message || e).slice(0, 600))}</small></details>
+    ${pend ? '<button class="btn largo" data-de-novo>🔁 Tentar ler de novo</button>' : ''}
     ${podeLancar() ? `<button class="btn largo" data-digitar>✍️ Lançar digitado agora</button>` : ''}
     <button class="btn primario largo" data-ok>OK</button></div>`;
   document.body.appendChild(m); m.querySelectorAll('.x, [data-ok]').forEach((b) => b.onclick = () => m.remove());
+  const dn = m.querySelector('[data-de-novo]'); if (dn) dn.onclick = () => { m.remove(); lerPendente(pend); };
   const dg = m.querySelector('[data-digitar]');
-  if (dg) dg.onclick = () => { m.remove(); if (tipo === 'caderno') formAplicacao(); else if (tipo === 'produto') formProduto(); else formMovimento('entrada'); };
+  if (dg) dg.onclick = () => { m.remove(); if (pend) lancarPendenteDigitado(pend); else if (tipo === 'caderno') formAplicacao(); else if (tipo === 'produto') formProduto(); else formMovimento('entrada'); };
 }
 async function lerPendente(p) {
-  if (!S.online) return toast('Sem internet para ler a foto', 'erro');
+  if (navigator.onLine === false) return toast('Sem internet para ler a foto', 'erro');
   try {
     const d = await getDoc(doc(db, 'fotos', p.fotoId)); if (!d.exists()) return toast('Foto não encontrada', 'erro');
     const img = d.data().img;
     const tipoF = p.tipo === 'devolucao' ? 'devolucao' : p.tipo === 'entrada' ? 'entrada' : undefined;
     executarLeitura(p.tipo === 'aplicacao' ? 'caderno' : 'nota', img, img, { fotoId: p.fotoId, pendenteId: p.id, tipoForcado: tipoF });
-  } catch (e) { avisoErroLeitura(e); }
+  } catch (e) { avisoErroLeitura(e, p.tipo === 'aplicacao' ? 'caderno' : 'nota', { pendenteId: p.id }); }
 }
 
 function revisarNota(r, foto, extra) {
   const itens = Array.isArray(r.itens) ? r.itens : [];
+  if (!itens.length && extra.pendenteId) return avisoErroLeitura(new Error('Não encontrei produtos na foto.'), 'nota', extra);
   if (!itens.length) { toast('Não encontrei produtos na foto. Tente outra foto ou lance digitado.', 'erro'); return; }
   const fin = podeVerValores();
   const tipoIni = extra.tipoForcado || (r.tipoDocumento === 'devolucao' ? 'devolucao' : 'entrada');
@@ -1149,6 +1208,7 @@ function revisarNota(r, foto, extra) {
 }
 
 function revisarAplicacoes(lista, foto, extra) {
+  if (!lista.length && extra.pendenteId) return avisoErroLeitura(new Error('Não encontrei aplicações na foto.'), 'caderno', extra);
   if (!lista.length) { toast('Não encontrei aplicações na foto. Tente outra foto ou lance digitado.', 'erro'); return; }
   const comp = { fotoId: extra.fotoId || '', foto: extra.fotoId ? null : foto };
   const acha = (nome) => { const t = S.talhoes.find((x) => x.nome.toLowerCase() === String(nome || '').toLowerCase().trim()); return t ? t.nome : (nome || ''); };
@@ -1162,12 +1222,21 @@ function revisarAplicacoes(lista, foto, extra) {
       itens: (a.itens || []).map((x) => ({ produtoId: x.produtoId, dose: Number(x.dose) || 0, descricao: x.descricao })) });
     return;
   }
+  // mesma data, mesmos produtos e doses em vários talhões = uma tela só, com todos os talhões marcados
+  const grupos = [];
+  lista.forEach((a) => {
+    const itens = (a.itens || []).map((x) => ({ produtoId: x.produtoId, dose: Number(x.dose) || 0, descricao: x.descricao }));
+    const chave = JSON.stringify([a.data || '', Number(a.vazao) || 0, a.operador || '', itens.map((x) => [x.produtoId || x.descricao || '', x.dose]).sort()]);
+    const nome = acha(a.talhao); const area = Number(a.area) || 0;
+    const g = grupos.find((x) => x.chave === chave && nome && x.talhoes.every((t) => t.nome && t.nome !== nome));
+    if (g) { g.talhoes.push({ nome, area }); if (a.obs && !g.obs.includes(a.obs)) g.obs.push(a.obs); }
+    else grupos.push({ chave, itens, data: a.data, vazao: Number(a.vazao) || 0, operador: a.operador || '', obs: a.obs ? [a.obs] : [], talhoes: [{ nome, area }] });
+  });
   const abrir = (i) => {
-    if (i >= lista.length) { if (extra.pendenteId) apagarPendente(extra.pendenteId); return; }
-    const a = lista[i];
-    formAplicacao({ lido: true, comp, titulo: lista.length > 1 ? `Aplicação ${i + 1} de ${lista.length} (lida da foto)` : 'Aplicação lida da foto',
-      data: a.data, talhao: acha(a.talhao), area: Number(a.area) || 0, vazao: Number(a.vazao) || 0, operador: a.operador || '', obs: a.obs || '',
-      itens: (a.itens || []).map((x) => ({ produtoId: x.produtoId, dose: Number(x.dose) || 0, descricao: x.descricao })), depois: () => abrir(i + 1) });
+    if (i >= grupos.length) { if (extra.pendenteId) apagarPendente(extra.pendenteId); return; }
+    const g = grupos[i];
+    formAplicacao({ lido: true, comp, titulo: grupos.length > 1 ? `Aplicação ${i + 1} de ${grupos.length} (lida da foto)` : 'Aplicação lida da foto',
+      data: g.data, talhoes: g.talhoes.filter((t) => t.nome), vazao: g.vazao, operador: g.operador, obs: g.obs.join(' · '), itens: g.itens, depois: () => abrir(i + 1) });
   };
   abrir(0);
 }
@@ -1726,15 +1795,13 @@ function ligarEventos() {
   $app.querySelectorAll('[data-seg]').forEach((b) => b.onclick = () => { S.filtroSeg = b.dataset.seg; render(); });
   $app.querySelectorAll('[data-prod]').forEach((b) => b.onclick = () => detalheProduto(b.dataset.prod));
   $app.querySelectorAll('#conteudo [data-mov]').forEach((b) => b.onclick = () => detalheMov(b.dataset.mov));
-  $app.querySelectorAll('[data-pend-lancar]').forEach((b) => b.onclick = () => { const p = S.pend.find((x) => x.id === b.dataset.pendLancar); if (!p) return;
-    if (p.tipo === 'aplicacao') formAplicacao({ comp: { fotoId: p.fotoId }, itens: [], depois: () => apagarPendente(p.id) }); else formMovimento(p.tipo === 'nota' ? 'entrada' : p.tipo, '', p); });
+  $app.querySelectorAll('[data-pend-lancar]').forEach((b) => b.onclick = () => { const p = S.pend.find((x) => x.id === b.dataset.pendLancar); if (p) lancarPendenteDigitado(p); });
   $app.querySelectorAll('[data-pend-ler]').forEach((b) => b.onclick = () => { const p = S.pend.find((x) => x.id === b.dataset.pendLer); if (p) lerPendente(p); });
   $app.querySelectorAll('[data-finalizar-op]').forEach((b) => b.onclick = () => finalizarOperacao(b.dataset.finalizarOp));
   $app.querySelectorAll('[data-lancar-op]').forEach((b) => b.onclick = () => lancarDaOperacao(b.dataset.lancarOp));
   $app.querySelectorAll('[data-op-foto]').forEach((b) => b.onclick = () => verFoto(b.dataset.opFoto, 'Foto da operação'));
   $app.querySelectorAll('[data-excluir-op]').forEach((b) => b.onclick = () => excluirOperacao(b.dataset.excluirOp));
-  $app.querySelectorAll('[data-pend-foto]').forEach((b) => b.onclick = () => verFoto(b.dataset.pendFoto, 'Foto enviada'));
-  $app.querySelectorAll('[data-pend-descartar]').forEach((b) => b.onclick = () => { const p = S.pend.find((x) => x.id === b.dataset.pendDescartar); if (!p || !confirm('Descartar esta foto sem lançar?')) return; const bt = writeBatch(db); bt.delete(doc(db, 'pendentes', p.id)); if (p.fotoId) bt.delete(doc(db, 'fotos', p.fotoId)); gravar(bt, 'Descartado'); });
+  $app.querySelectorAll('[data-pend-foto]').forEach((b) => b.onclick = () => { const p = S.pend.find((x) => x.id === b.dataset.pendFoto); if (p) verFoto(p.fotoId, 'Foto enviada', isAdmin() ? { txt: '🗑️ Descartar esta foto', fn: () => descartarPendente(p) } : null); });
   $app.querySelectorAll('[data-pedir-exc]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const [t, i] = b.dataset.pedirExc.split('|'); pedirExclusao(t, i); });
   $app.querySelectorAll('[data-aprovar-exc]').forEach((b) => b.onclick = () => aprovarExclusao(b.dataset.aprovarExc));
   $app.querySelectorAll('[data-recusar-exc]').forEach((b) => b.onclick = () => recusarExclusao(b.dataset.recusarExc));

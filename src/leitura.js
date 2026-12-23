@@ -47,6 +47,7 @@ Responda SOMENTE com um JSON válido, sem texto antes ou depois, neste formato:
 
 Regras:
 - Uma foto pode ter várias aplicações (lotes/talhões ou datas diferentes): uma entrada por talhão e data.
+- Se a mesma aplicação cobrir vários talhões (ex.: "talhões 1, 2, 3 e 4"), repita uma entrada completa para CADA talhão, com os mesmos produtos e doses e a área de cada um (se a ficha só trouxer a área total, use a área de cada talhão da lista).
 - Se a ficha trouxer só a quantidade total do produto e a área, calcule a dose = total ÷ área.
 - Converta a dose para a unidade do catálogo: mL/ha → L/ha (÷1000), g/ha → kg/ha (÷1000).
 - Escolha o produto no CATÁLOGO pelo nome comercial (ignore maiúsculas, acentos e abreviações óbvias). Sem correspondente claro: null.
