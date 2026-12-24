@@ -253,12 +253,17 @@ label.check input { width: auto; }
 .rec-tab th + th, .rec-tab td + td { text-align: right; padding-left: 10px; white-space: nowrap; }
 .rec-obs { background: #fff8e1; border-radius: 10px; padding: 10px; font-size: 14px; margin: 10px 0; white-space: pre-line; }
 .rec-corpo .btn.largo { font-size: 17px; padding: 15px; }
-.rec-adm { display: flex; gap: 8px; } .rec-adm .mini { margin: 0; padding: 9px 12px; }
+.rec-adm { display: flex; flex-wrap: wrap; gap: 8px; } .rec-adm .mini { margin: 0; padding: 9px 12px; }
 .rec-data { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0; font-size: 15px; } .rec-data input { width: 165px; flex: none; }
 .rec-est { background: #f3f6f1; border-radius: 12px; padding: 12px; margin: 14px 0 4px; } .rec-est.bom { background: #eef7e8; } .rec-est.ruim { background: #fdf0ee; }
 .rec-est > small { display: block; color: var(--cinza); font-size: 12px; } .rec-est .linha { border-color: rgba(0,0,0,.07); }
-.modal label textarea { font: inherit; width: 100%; margin-top: 4px; padding: 11px 12px; border: 1px solid var(--borda); border-radius: 10px; color: var(--texto); }
+.modal label textarea, .rec-perg textarea { font: inherit; width: 100%; margin-top: 4px; padding: 11px 12px; border: 1px solid var(--borda); border-radius: 10px; color: var(--texto); }
 .btn.rec-concluir { font-size: 17px; padding: 15px; }
-.item-aplic.com-un { grid-template-columns: 1fr 74px 70px; } .item-aplic.com-un select[name^="u"] { padding-left: 8px; padding-right: 4px; }
+.item-aplic.com-un { grid-template-columns: 1fr 74px 70px; } .item-aplic.com-un select.un { padding-left: 8px; padding-right: 4px; }
 .item-aplic.com-un .cons { display: flex; align-items: center; justify-content: space-between; min-height: 30px; margin: 0; }
 .rec-prev { display: block; width: 100%; border: 1px solid var(--borda); border-radius: 8px; }
+.rec-perg { border-top: 1px solid var(--borda); margin-top: 16px; padding-top: 14px; } .rec-perg > b { font-size: 16px; }
+.rec-perg[hidden], .rec-perg [hidden], .rec-concluir[hidden] { display: none; }
+.rec-sn { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+.rec-sn button { border: 1px solid var(--borda); background: #fff; color: var(--texto); border-radius: 12px; padding: 14px; font-size: 16px; font-weight: 600; } .rec-sn button.ativo { background: var(--verde2); border-color: var(--verde2); color: #fff; }
+.rec-lote { background: #f3f6f1; border-radius: 12px; padding: 12px; margin: 10px 0; } .rec-lote > b { display: block; margin-bottom: 8px; } .rec-lote .btn { margin: 4px 0 0; }
