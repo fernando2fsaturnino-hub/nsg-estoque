@@ -267,3 +267,7 @@ label.check input { width: auto; }
 .rec-sn { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
 .rec-sn button { border: 1px solid var(--borda); background: #fff; color: var(--texto); border-radius: 12px; padding: 14px; font-size: 16px; font-weight: 600; } .rec-sn button.ativo { background: var(--verde2); border-color: var(--verde2); color: #fff; }
 .rec-lote { background: #f3f6f1; border-radius: 12px; padding: 12px; margin: 10px 0; } .rec-lote > b { display: block; margin-bottom: 8px; } .rec-lote .btn { margin: 4px 0 0; }
+.rl-bts { display: flex; gap: 6px; flex: none; } .rl-bts [hidden] { display: none; }
+.item-aplic .pl { order: 3; grid-column: 1 / -1; } .pl:empty { display: none; } .pl { background: #f3f6f1; border-radius: 10px; padding: 10px; }
+.pl small { display: block; color: var(--cinza); font-size: 12px; } .pl label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 0; font-size: 15px; color: var(--texto); } .pl input { width: 96px; margin: 0; text-align: right; }
+.item-aplic input:disabled { background: #eef1ec; }

@@ -7,6 +7,8 @@
 import { imagemRecomendacao, doseTxt, dividirTanques } from './imagem-recomendacao.js';
 import { entregar } from './relatorios.js';
 
+// dose do produto naquele talhão (0 = não vai)
+const doseEm = (it, nome) => (it.porLote ? it.porLote[nome] || 0 : it.dose);
 const mil = (x) => Math.round(x * 1000) / 1000;
 
 export function criarRecomendacoes(ctx) {
@@ -56,20 +58,35 @@ export function criarRecomendacoes(ctx) {
 
   // Linhas de produto + dose, usadas no lançamento e na conclusão. A dose pode ser em mL/g ou L/kg:
   // enquanto a pessoa não escolhe, número abaixo de 10 vale L ou kg e de 10 para cima vale mL ou g.
-  function linhasProduto(form, caixa, { novo = false, ordem = false, pref = '' } = {}) {
+  function linhasProduto(form, caixa, { novo = false, ordem = false, pref = '', porTalhao = false } = {}) {
     let n = 0;
     const els = () => [...caixa.querySelectorAll('[data-rl]')].map((el) => { const i = el.dataset.rl; return { el, sel: form[pref + 'p' + i], d: form[pref + 'd' + i], u: form[pref + 'u' + i], c: el.querySelector('[data-rc]') }; });
     const unidades = (x) => { const p = prodPorId(x.sel.value); const un = p?.unid || 'L';
       const ops = un === 'L' ? ['mL', 'L'] : un === 'kg' ? ['g', 'kg'] : [un];
       if (x.u.dataset.un !== un) { x.u.dataset.un = un; x.u.dataset.mao = ''; x.u.innerHTML = ops.map((o) => `<option>${esc(o)}</option>`).join(''); }
-      if (!x.u.dataset.mao) x.u.value = ops.length > 1 && num(x.d.value) < 10 ? ops[1] : ops[0]; };
-    const dose = (x) => { const v = num(x.d.value); return x.u.value === 'mL' || x.u.value === 'g' ? v / 1000 : v; };
+      if (!x.u.dataset.mao) x.u.value = ops.length > 1 && refDose(x) < 10 ? ops[1] : ops[0]; };
+    const refDose = (x) => (x.el._pl ? Math.max(0, ...Object.values(x.el._pl).map((v) => num(v) || 0)) : num(x.d.value));
+    const fator = (x) => (x.u.value === 'mL' || x.u.value === 'g' ? 1000 : 1);
+    const dose = (x) => num(x.d.value) / fator(x);
+    // Dose diferente em cada talhão: x.el._pl = { talhão: texto digitado }. Vazio pede preenchimento; 0 = não vai naquele talhão.
+    let nomesPl = [];
+    const quadroPl = (x) => {
+      const bt = x.el.querySelector('[data-pl-abre]'); if (!bt) return; const liga = !!x.el._pl && nomesPl.length > 1;
+      bt.hidden = nomesPl.length < 2; bt.textContent = x.el._pl ? 'usar dose única' : 'dose por talhão'; x.d.disabled = liga; x.d.placeholder = liga ? 'abaixo' : 'dose';
+      const cx = x.el.querySelector('[data-pl]'); const chave = liga ? nomesPl.join('|') : ''; if (cx.dataset.chave === chave) return; cx.dataset.chave = chave;
+      cx.innerHTML = !liga ? '' : `<small>Dose em cada talhão (0 = não vai):</small>${nomesPl.map((n) => `<label><span>${esc(n)}</span><input inputmode="decimal" data-pl-n="${esc(n)}" value="${esc(x.el._pl[n] ?? '')}"></label>`).join('')}`;
+      cx.querySelectorAll('[data-pl-n]').forEach((i) => { i.oninput = () => { x.el._pl[i.dataset.plN] = i.value; }; });
+    };
+    const sincronizar = (nomes) => { nomesPl = nomes; els().forEach(quadroPl); };
     const add = (it = null) => {
       const i = n++;
-      caixa.insertAdjacentHTML('beforeend', `<div class="item-aplic com-un" data-rl="${i}"><select name="${pref}p${i}">${optProdutos()}</select><input name="${pref}d${i}" inputmode="decimal" placeholder="dose" aria-label="Dose por hectare"><select class="un" name="${pref}u${i}" aria-label="Unidade da dose"></select><div class="cons"><span data-rc></span>${ordem ? '<button type="button" class="mini" data-rl-sobe>▲ subir</button>' : ''}</div></div>`);
+      caixa.insertAdjacentHTML('beforeend', `<div class="item-aplic com-un" data-rl="${i}"><select name="${pref}p${i}">${optProdutos()}</select><input name="${pref}d${i}" inputmode="decimal" placeholder="dose" aria-label="Dose por hectare"><select class="un" name="${pref}u${i}" aria-label="Unidade da dose"></select><div class="cons"><span data-rc></span><span class="rl-bts">${porTalhao ? '<button type="button" class="mini" data-pl-abre hidden>dose por talhão</button>' : ''}${ordem ? '<button type="button" class="mini" data-rl-sobe>▲ subir</button>' : ''}</span></div>${porTalhao ? '<div class="pl" data-pl></div>' : ''}</div>`);
       const x = els().at(-1); if (it) x.sel.value = it.produtoId;
       unidades(x);
-      if (it) { const peq = it.dose < 1 && (it.unid === 'L' || it.unid === 'kg'); x.u.value = peq ? (it.unid === 'L' ? 'mL' : 'g') : it.unid; x.u.dataset.mao = '1'; x.d.value = !it.dose ? '' : numBR(peq ? mil(it.dose * 1000) : it.dose); }
+      if (it) { const maior = it.pl ? Math.max(0, ...Object.values(it.pl)) : it.dose; const peq = maior < 1 && (it.unid === 'L' || it.unid === 'kg'); x.u.value = peq ? (it.unid === 'L' ? 'mL' : 'g') : it.unid; x.u.dataset.mao = '1'; x.d.value = !it.dose ? '' : numBR(peq ? mil(it.dose * 1000) : it.dose); }
+      if (it?.pl) x.el._pl = Object.fromEntries(Object.entries(it.pl).map(([k, v]) => [k, numBR(x.u.value === 'mL' || x.u.value === 'g' ? mil(v * 1000) : v)]));
+      const abre = x.el.querySelector('[data-pl-abre]');
+      if (abre) abre.onclick = () => { if (x.el._pl) { const v = Object.values(x.el._pl).find((y) => num(y) > 0); if (!x.d.value.trim() && v) x.d.value = v; x.el._pl = null; } else x.el._pl = Object.fromEntries(nomesPl.map((k) => [k, x.d.value])); form.dispatchEvent(new Event('change')); };
       if (it?.solta) { x.u.dataset.mao = ''; unidades(x); }
       x.u.addEventListener('change', () => { x.u.dataset.mao = '1'; });
       buscaProduto?.(x.sel, { novo: novo && cadastrarProduto ? (c, t) => cadastrarProduto(x.sel, c, t) : null });
@@ -82,27 +99,47 @@ export function criarRecomendacoes(ctx) {
       const itens = [];
       for (const x of els()) {
         const p = prodPorId(x.sel.value); const d = dose(x);
-        if (avisar && !p && (x.d.value.trim() || digitado(x))) { toast('Escolha o produto na lista ou apague a linha', 'erro'); return null; }
+        const pl = x.el._pl && nomesPl.length > 1 ? x.el._pl : null;
+        if (avisar && !p && (x.d.value.trim() || digitado(x) || pl)) { toast('Escolha o produto na lista ou apague a linha', 'erro'); return null; }
+        const arred = (y) => Math.round(y * 1e6) / 1e6;
+        if (p && pl) {
+          const falta = nomesPl.find((k) => !(num(pl[k]) >= 0)); if (avisar && falta) { toast(`${p.nome}: informe a dose no ${falta} (0 se não vai)`, 'erro'); return null; }
+          const doses = Object.fromEntries(nomesPl.map((k) => [k, arred((num(pl[k]) || 0) / fator(x))]));
+          if (Object.values(doses).some((y) => y > 0)) itens.push({ produtoId: p.id, produtoNome: p.nome, unid: p.unid, dose: 0, porLote: doses });
+          else if (avisar) { toast(`Informe a dose de ${p.nome}`, 'erro'); return null; }
+          continue;
+        }
         if (avisar && p && !(d > 0)) { toast(`Informe a dose de ${p.nome}`, 'erro'); return null; }
-        if (p && d > 0) itens.push({ produtoId: p.id, produtoNome: p.nome, unid: p.unid, dose: Math.round(d * 1e6) / 1e6 });
+        if (p && d > 0) itens.push({ produtoId: p.id, produtoNome: p.nome, unid: p.unid, dose: arred(d) });
       }
       return itens;
     };
-    const consumo = (area) => els().forEach((x) => { unidades(x); const p = prodPorId(x.sel.value); const d = dose(x);
-      x.c.textContent = p && d > 0 && area > 0 ? `${doseTxt(d, p.unid)}/ha = ${fmt(d * area, 2)} ${p.unid}` : p ? `Tem ${fmt(p.qtd, 2)} ${p.unid} em estoque` : ''; });
+    const consumo = (ts) => els().forEach((x) => { unidades(x); const p = prodPorId(x.sel.value); const d = dose(x); const pl = x.el._pl && nomesPl.length > 1 ? x.el._pl : null;
+      const area = ts.reduce((a, t) => a + (t.area > 0 ? t.area : 0), 0); const tot = pl ? ts.reduce((a, t) => a + (t.area > 0 ? (num(pl[t.nome]) || 0) / fator(x) * t.area : 0), 0) : 0;
+      x.c.textContent = p && pl && tot > 0 ? `Total = ${fmt(tot, 2)} ${p.unid}` : p && d > 0 && area > 0 ? `${doseTxt(d, p.unid)}/ha = ${fmt(d * area, 2)} ${p.unid}` : p ? `Tem ${fmt(p.qtd, 2)} ${p.unid} em estoque` : ''; });
     const limpar = () => { caixa.innerHTML = ''; };
-    return { add, ler, consumo, limpar };
+    return { add, ler, consumo, limpar, sincronizar };
   }
 
   // ---------- Imagem no modelo AgroSatur (para o WhatsApp) ----------
-  // junta os lotes lançados juntos que continuam com a mesma calda
+  // todos os talhões lançados juntos, cada um com a sua dose; a ordem de mistura é a do lançamento
+  function itensDaImagem(rs) {
+    const chaves = rs.map((x) => { const c = {}; return (x.itens || []).map((it) => ({ it, k: it.produtoId + '#' + (c[it.produtoId] = (c[it.produtoId] || 0) + 1) })); });
+    let ordem = [];
+    if (chaves.every((l) => l.every(({ it }) => it.pos !== undefined))) ordem = chaves.flat().sort((a, b) => a.it.pos - b.it.pos).map((x) => x.k);
+    else [...chaves].sort((a, b) => b.length - a.length).forEach((l) => l.forEach((x, i) => { if (!ordem.includes(x.k)) ordem.splice(i ? ordem.indexOf(l[i - 1].k) + 1 : 0, 0, x.k); }));
+    return [...new Set(ordem)].map((k) => {
+      const it = chaves.flat().find((x) => x.k === k).it; const p = prodPorId(it.produtoId); const ativo = String(p?.ativo || '').replace(/\s*\(?\d[\d.,]*\s*(g|mg|mL|L|kg)\s*\/\s*(L|kg)\)?/gi, '').replace(/\s+/g, ' ').trim();
+      return { nome: it.produtoNome + (p?.marca ? ` (${p.marca})` : ''), curto: it.produtoNome, detalhe: [ativo, p?.segmento?.toLowerCase()].filter(Boolean).join(' · '), unid: it.unid,
+        doses: Object.fromEntries(rs.map((x, i) => [x.talhao, chaves[i].find((y) => y.k === k)?.it.dose || 0])) };
+    });
+  }
   async function verImagem(rs) {
     const r = rs[0]; const fz = fazenda(); const doFernando = !!r.assinaAgroSatur;
-    const nomeP = (it) => { const p = prodPorId(it.produtoId); return { nome: it.produtoNome + (p?.marca ? ` (${p.marca})` : ''), curto: it.produtoNome, detalhe: [p?.ativo, p?.segmento?.toLowerCase()].filter(Boolean).join(' · '), unid: it.unid, dose: it.dose }; };
     let blob;
     try {
       blob = await imagemRecomendacao({ titulo: r.titulo || 'Aplicação', estagio: r.estagio || '', fazenda: fz.nome, proprietario: fz.proprietario, maquina: r.maquina, obs: r.obs,
-        lotes: rs.map((x) => ({ nome: x.talhao, area: x.area, data: x.data })), itens: r.itens.map(nomeP), vazao: r.vazao || 0, tanque: r.tanque || 0,
+        lotes: rs.map((x) => ({ nome: x.talhao, area: x.area, data: x.data })), itens: itensDaImagem(rs), vazao: r.vazao || 0, tanque: r.tanque || 0,
         logo: doFernando ? './logo-agrosatur.png' : fz.logo,
         // só sai assinada pela AgroSatur a recomendação que o próprio Fernando lançou
         assinatura: doFernando ? [['Eng. Agr. Fernando Ferreira Saturnino', 'CREA 334164/D-TO – AgroSatur Consultoria'], ['(63) 99918-1922', 'agrosaturconsultoria@gmail.com']] : [['Lançado por ' + (r.usuarioNome || ''), fz.nome], []] });
@@ -116,6 +153,7 @@ export function criarRecomendacoes(ctx) {
     const orig = form.querySelector('[data-rec-orig]'); if (orig) orig.onclick = () => verFoto(r.fotoId, 'Recomendação enviada');
     form.querySelector('img').onclick = () => window.open(url, '_blank');
   }
+  const doGrupo = (r) => { const k = (x) => JSON.stringify([x.grupo || x.id, x.titulo, x.estagio, x.vazao, x.tanque, x.maquina, x.obs]); return lista().filter((x) => k(x) === k(r)).sort((a, b) => (a.ordem || 0) - (b.ordem || 0)); };
   const mesmaCalda = (r) => { const k = (x) => JSON.stringify([x.grupo || x.id, x.titulo, x.estagio, x.vazao, x.tanque, x.maquina, x.obs, (x.itens || []).map((i) => [i.produtoId, i.dose])]); return lista().filter((x) => k(x) === k(r)); };
 
   // ---------- Lançar (ou editar) a recomendação ----------
@@ -152,26 +190,28 @@ export function criarRecomendacoes(ctx) {
       if (!itens.length) { toast('Inclua ao menos um produto com dose', 'erro'); return false; }
       const { ts, repetidos } = separar(marcados, itens);
       if (!ts.length) { toast('Esses lotes já estão com esta recomendação lançada', 'erro'); return false; }
+      const vazio = ts.find((t) => !itensDo(itens, t).length); if (vazio) { toast(`Nenhum produto com dose no ${vazio.nome}`, 'erro'); return false; }
       const falta = balanco(ts, itens).filter((x) => x.falta > 0);
       if (falta.length && !confirm('Falta produto no estoque:\n\n' + falta.map((x) => `${x.nome}: faltam ${fmt(x.falta, 2)} ${x.unid}`).join('\n') + '\n\nLançar a recomendação mesmo assim?')) return false;
       const base = { titulo: (f.get('titulo') || '').trim(), estagio: (f.get('estagio') || '').trim(), vazao: num(f.get('vazao')) || null, tanque: num(f.get('tanque')) || null, maquina: f.get('maquina') || '', operador: (f.get('operador') || '').trim(), obs: (f.get('obs') || '').trim() };
-      const doc1 = (t) => ({ ...base, data: t.data, area: t.area, itens: itens.map((it) => ({ ...it, consumo: mil(it.dose * t.area) })) });
+      const doc1 = (t) => ({ ...base, data: t.data, area: t.area, itens: itensDo(itens, t) });
       const b = novoLote(); const novos = []; const fotoId = foto ? salvarFoto(b, foto, { tipo: 'recomendacao' }) : base0?.fotoId || ''; const grupo = base0?.grupo || repetidos[0]?.grupo || Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       if (r) b.update(dc('recomendacoes', r.id), { ...doc1(ts[0]), editadoPor: quem().usuarioNome, editadoEm: serverTimestamp() });
       else ts.forEach((t, i) => { const x = { ...doc1(t), talhao: t.nome, ordem: i, grupo, status: 'pendente', assinaAgroSatur: ehDono(), ...(fotoId ? { fotoId } : {}), ...quem() }; novos.push(x); b.set(novoDoc(col('recomendacoes')), { ...x, criadoEm: serverTimestamp() }); });
       try { localStorage.setItem(chaveP, JSON.stringify({ vazao: base.vazao, tanque: base.tanque, maquina: base.maquina })); } catch {}
       gravar(b, r ? 'Recomendação alterada' : `Recomendação lançada para ${ts.length > 1 ? ts.length + ' lotes' : ts[0].nome}`,
         'Não salvou: este lote já foi concluído ou você não tem permissão');
-      if (novos.length) setTimeout(() => { const j = lista().filter((x) => x.grupo === grupo); const n = j.find((x) => x.talhao === novos[0].talhao); verImagem(n ? mesmaCalda(n) : novos); }, 400);
+      if (novos.length) setTimeout(() => { const j = lista().filter((x) => x.grupo === grupo); const n = j.find((x) => x.talhao === novos[0].talhao); verImagem(n ? doGrupo(n) : novos); }, 400);
     });
     let foto = null; // imagem pronta enviada pelo administrador
     const datas = {}; // datas mudadas à mão, por lote
     const lotes = () => (r ? [{ nome: r.talhao, area: num(form.area.value), data: form.data.value }]
       : talhoesMarcados(form).map((t) => ({ ...t, data: datas[t.nome] ?? form.data.value })));
-    const linhas = linhasProduto(form, form.querySelector('[data-rec-itens]'), { novo: true, ordem: true });
+    const linhas = linhasProduto(form, form.querySelector('[data-rec-itens]'), { novo: true, ordem: true, porTalhao: !r });
+    const itensDo = (itens, t) => itens.map((it, pos) => ({ produtoId: it.produtoId, produtoNome: it.produtoNome, unid: it.unid, dose: doseEm(it, t.nome), consumo: mil(doseEm(it, t.nome) * t.area), ...(r ? {} : { pos }) })).filter((it) => it.dose > 0);
     function balanco(ts, itens) {
       const pr = {};
-      itens.forEach((it) => { const x = pr[it.produtoId] ||= { id: it.produtoId, nome: it.produtoNome, unid: it.unid, precisa: 0 }; ts.forEach((t) => { x.precisa = mil(x.precisa + (t.area > 0 ? it.dose * t.area : 0)); }); });
+      itens.forEach((it) => { const x = pr[it.produtoId] ||= { id: it.produtoId, nome: it.produtoNome, unid: it.unid, precisa: 0 }; ts.forEach((t) => { x.precisa = mil(x.precisa + (t.area > 0 ? doseEm(it, t.nome) * t.area : 0)); }); });
       return Object.values(pr).map((x) => {
         const tem = Number(prodPorId(x.id)?.qtd) || 0;
         const reservado = mil(S.recs.filter((o) => o.status === 'pendente' && o.id !== r?.id).reduce((a, o) => a + (o.itens || []).filter((i) => i.produtoId === x.id).reduce((s, i) => s + i.consumo, 0), 0));
@@ -182,13 +222,13 @@ export function criarRecomendacoes(ctx) {
     const calda = (itens) => JSON.stringify(itens.map((i) => [i.produtoId, i.dose]).sort());
     function separar(ts, itens) {
       const repetidos = []; if (r) return { ts, repetidos };
-      const novosLotes = ts.filter((t) => { const x = doTalhao(t.nome).find((o) => calda(o.itens) === calda(itens) && Math.abs(new Date(o.data) - new Date(t.data)) <= 7 * 86400000); if (x) repetidos.push(x); return !x; });
+      const novosLotes = ts.filter((t) => { const x = doTalhao(t.nome).find((o) => calda(o.itens) === calda(itensDo(itens, t)) && Math.abs(new Date(o.data) - new Date(t.data)) <= 7 * 86400000); if (x) repetidos.push(x); return !x; });
       return { ts: novosLotes, repetidos };
     }
     let nomesDatas = '';
     const atualiza = () => {
-      const todosLotes = lotes(); const itensAgora = linhas.ler(); const { ts, repetidos } = separar(todosLotes, itensAgora); const area = mil(ts.reduce((a, t) => a + (t.area > 0 ? t.area : 0), 0));
-      linhas.consumo(area);
+      const todosLotes = lotes(); linhas.sincronizar(r ? [] : todosLotes.map((t) => t.nome)); const itensAgora = linhas.ler(); const { ts, repetidos } = separar(todosLotes, itensAgora); const area = mil(ts.reduce((a, t) => a + (t.area > 0 ? t.area : 0), 0));
+      linhas.consumo(ts);
       const cx = form.querySelector('[data-rec-datas]'); const chave = ts.map((t) => t.nome).join('|') + '#' + form.data.value;
       if (!r && chave !== nomesDatas) { nomesDatas = chave;
         cx.innerHTML = ts.length > 1 ? `<h4>Data de cada lote</h4>${ts.map((t) => `<div class="rec-data"><span>${esc(t.nome)}</span><input type="date" data-rec-data="${esc(t.nome)}" aria-label="Data de ${esc(t.nome)}" value="${t.data}"></div>`).join('')}` : '';
@@ -230,9 +270,13 @@ export function criarRecomendacoes(ctx) {
       itens.forEach((it) => {
         const p = prodPorId(it.produtoId); const u = String(it.unidade || '').toLowerCase(); const bruto = Number(it.dose) || 0;
         const peq = u === 'ml' || u === 'g'; const fam = u === 'ml' || u === 'l' ? 'L' : u === 'g' || u === 'kg' ? 'kg' : ''; const d = peq ? bruto / 1000 : bruto;
+        // dose que muda por talhão, ou produto que só vai em alguns
+        let pl = null; const marc = vistos.map((el) => el.dataset.tsNome);
+        if (it.porTalhao?.length) { pl = Object.fromEntries(marc.map((k) => [k, 0]));
+          it.porTalhao.forEach((x) => { const k = marc.find((y) => igual(y, x.nome)); const q = Number(x.dose) || 0; if (k) pl[k] = peq ? q / 1000 : q; else avisos.push(`${p?.nome || it.descricao}: na imagem são ${String(q).replace('.', ',')} ${it.unidade || ''}/ha no "${x.nome}". Confira esse talhão.`); }); }
         if (p && fam && fam !== p.unid) { avisos.push(`${p.nome}: na imagem a dose está em ${it.unidade} e no estoque ele é controlado em ${p.unid}. Digite a dose.`); linhas.add({ produtoId: p.id, unid: p.unid, dose: '' }); return; }
-        if (!p) avisos.push(`"${it.descricao}" (${String(bruto).replace('.', ',')} ${it.unidade || ''}/ha) não está no estoque: escolha o produto na linha vazia.`);
-        linhas.add(p ? { produtoId: p.id, unid: p.unid, dose: d || '' } : { produtoId: '', solta: true, unid: fam || 'L', dose: d || '' });
+        if (!p) avisos.push(`"${it.descricao}" (${bruto ? String(bruto).replace('.', ',') + ' ' + (it.unidade || '') + '/ha' : 'dose por talhão'}) não está no estoque: escolha o produto na linha vazia.`);
+        linhas.add(p ? { produtoId: p.id, unid: p.unid, dose: d || '', ...(pl ? { pl } : {}) } : { produtoId: '', solta: true, unid: fam || 'L', dose: d || '', ...(pl ? { pl } : {}) });
       });
       av.innerHTML = `<p class="aviso-ia">🤖 Preenchi pela imagem. <b>Confira lotes, produtos e doses antes de lançar.</b></p>${avisos.length ? `<p class="aviso-ia">${avisos.map(esc).join('<br>')}</p>` : ''}`;
       nomesDatas = ''; atualiza();
@@ -315,7 +359,7 @@ export function criarRecomendacoes(ctx) {
       ordem.forEach((k, i) => { const el = form.querySelector(`[data-perg="${k}"]`); el.hidden = i > 0 && !resp[ordem[i - 1]]; el.querySelector('[data-abre]').hidden = resp[k] !== 'sim';
         el.querySelectorAll('[data-resp]').forEach((b) => { b.classList.toggle('ativo', b.dataset.resp === resp[k]); b.setAttribute('aria-pressed', b.dataset.resp === resp[k]); }); });
       const fim = ordem.every((k) => resp[k]); form.querySelector('.rec-concluir').hidden = !fim;
-      const tot = {}; ts.forEach((t) => { const l = porLote.get(t.nome).linhas; l.consumo(t.area); if (!(t.area > 0)) return;
+      const tot = {}; ts.forEach((t) => { const l = porLote.get(t.nome).linhas; l.consumo([t]); if (!(t.area > 0)) return;
         itensDe(t, resp.produto === 'sim' ? l.ler() : []).forEach((it) => { const x = tot[it.produtoId] ||= { nome: it.produtoNome, unid: it.unid, q: 0, ex: [] }; x.q = mil(x.q + it.consumo); if (it.extra) x.ex.push(t.nome); }); });
       form.querySelector('[data-rec-resumo]').innerHTML = !fim ? '' : `<div class="rec-est"><b>Vai baixar do estoque</b><small>${ts.map((t) => `${esc(t.nome)} (${fmt(t.area, 2)} ha)`).join(' · ')}</small>${Object.values(tot).map((x) => `<div class="linha"><span>${esc(x.nome)}${x.ex.length ? `<small>acrescentado em ${esc([...new Set(x.ex)].join(', '))}</small>` : ''}</span><b>${fmt(x.q, 2)} ${esc(x.unid)}</b></div>`).join('')}</div>`;
     };
@@ -333,7 +377,7 @@ export function criarRecomendacoes(ctx) {
     raiz.querySelectorAll('[data-rec-nova]').forEach((b) => b.onclick = () => lancar());
     raiz.querySelectorAll('[data-rec-abrir]').forEach((b) => b.onclick = () => { aberta = b.getAttribute('aria-expanded') === 'true' ? '' : b.dataset.recAbrir; redesenhar(); });
     raiz.querySelectorAll('[data-rec-feito]').forEach((b) => b.onclick = () => concluir(b.dataset.recFeito));
-    raiz.querySelectorAll('[data-rec-img]').forEach((b) => b.onclick = () => { const r = S.recs.find((x) => x.id === b.dataset.recImg); if (r) verImagem(mesmaCalda(r)); });
+    raiz.querySelectorAll('[data-rec-img]').forEach((b) => b.onclick = () => { const r = S.recs.find((x) => x.id === b.dataset.recImg); if (r) verImagem(doGrupo(r)); });
     raiz.querySelectorAll('[data-rec-mais-lote]').forEach((b) => b.onclick = () => lancar(null, b.dataset.recMaisLote));
     raiz.querySelectorAll('[data-rec-editar]').forEach((b) => b.onclick = () => lancar(b.dataset.recEditar));
     raiz.querySelectorAll('[data-rec-cancelar]').forEach((b) => b.onclick = () => cancelar(b.dataset.recCancelar));

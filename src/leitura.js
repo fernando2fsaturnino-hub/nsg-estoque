@@ -77,10 +77,11 @@ ${catalogo(ctx.produtos)}`;
 function promptRecomendacao(ctx) {
   return `Você lê a IMAGEM de uma RECOMENDAÇÃO TÉCNICA de aplicação (modelo da AgroSatur Consultoria ou parecido) de uma fazenda no Brasil.
 Responda SOMENTE com um JSON válido, sem texto antes ou depois, neste formato:
-{"titulo":"nome da aplicação, ex.: 2ª Aplicação de Fungicida","estagio":"estágio da cultura ou vazio","data":"AAAA-MM-DD ou vazio","vazao":número L/ha ou null,"tanque":litros do tanque ou null,"obs":"orientações específicas desta aplicação, ou vazio","talhoes":[{"nome":"nome EXATAMENTE como na lista, ou o texto lido se não houver","area":hectares ou null,"data":"AAAA-MM-DD só se o lote tiver data própria, senão vazio"}],"itens":[{"descricao":"produto como escrito","produtoId":"id do catálogo ou null","dose":número da coluna DOSE / ha exatamente como escrito,"unidade":"mL, L, g, kg ou doses, como escrito"}]}
+{"titulo":"nome da aplicação, ex.: 2ª Aplicação de Fungicida","estagio":"estágio da cultura ou vazio","data":"AAAA-MM-DD ou vazio","vazao":número L/ha ou null,"tanque":litros do tanque ou null,"obs":"orientações específicas desta aplicação, ou vazio","talhoes":[{"nome":"nome EXATAMENTE como na lista, ou o texto lido se não houver","area":hectares ou null,"data":"AAAA-MM-DD só se o lote tiver data própria, senão vazio"}],"itens":[{"descricao":"produto como escrito","produtoId":"id do catálogo ou null","dose":número da coluna DOSE / ha exatamente como escrito (null se mudar por talhão),"unidade":"mL, L, g, kg ou doses, como escrito","porTalhao":[{"nome":"mesmo nome usado em talhoes","dose":número}]}]}
 
 Regras:
 - Use SÓ a coluna de dose por hectare. Não use as colunas de tanque cheio, último tanque, total, quantidades por talhão nem o teste de garrafa.
+- "porTalhao": preencha SÓ quando a dose mudar de um talhão para outro ou o produto for só em alguns talhões (ex.: "210 mL (Lote 3) / 150 mL (Lotes 1, 2 e Sede 2)", "1,5 L (só Sede 2)", ou traço "—" na tabela de quantidades por talhão). Liste cada talhão que recebe, com a dose dele; não liste os que não recebem. Se a dose for igual em todos os talhões, use [].
 - NÃO converta a unidade da dose. Mantenha os itens na ordem de mistura da tabela. "Volume de calda" não é produto.
 - Em "obs" não repita o texto padrão (metade da água, um produto por vez, tanques cheios, não deixar calda parada, vento, temperatura, chuva).
 - Escolha o produto no CATÁLOGO pelo nome comercial (ignore marca, maiúsculas e acentos). Sem correspondente claro: null.
