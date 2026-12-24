@@ -210,6 +210,7 @@ function iniciarDados() {
   ouvir(query(collection(db, 'recomendacoes'), where('status', '==', 'pendente')), 'recs');
   ouvir(query(collection(db, 'operacoes'), orderBy('inicio', 'desc'), limit(200)), 'oper');
   ouvir(collection(db, 'pendentes'), 'pend', (a) => a.sort((x, y) => (y.data || '').localeCompare(x.data || '')));
+  unsubs.push(onSnapshot(doc(db, 'config', 'tiposAplicacao'), (d) => { S.tiposAp = (d.exists() && d.data().lista) || []; }, () => {}));
   const un = onSnapshot(doc(db, 'config', 'tanque'), (d) => { S.tanque = d.exists() ? d.data() : null; agendarRender(); });
   unsubs.push(un);
   if (isAdmin()) ouvir(collection(db, 'usuarios'), 'usuarios');

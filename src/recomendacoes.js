@@ -7,6 +7,10 @@
 import { imagemRecomendacao, doseTxt, dividirTanques } from './imagem-recomendacao.js';
 import { entregar } from './relatorios.js';
 
+// Para qual aplicação é a recomendação (lista definida pelo Fernando em 23/12/2026).
+// Outras são digitadas em "Outra" e ficam guardadas na fazenda (config/tiposAplicacao).
+const TIPOS = ['Dessecação pré-plantio', 'Aplicação V0', 'Aplicação pós-emergente com herbicida', '1ª Aplicação de Fungicida', '2ª Aplicação de Fungicida', '3ª Aplicação de Fungicida', '4ª Aplicação de Fungicida', 'Aplicação de Inseticida', 'Dessecação pré-colheita'];
+const chaveTipo = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/primeira/g, '1').replace(/segunda/g, '2').replace(/terceira/g, '3').replace(/quarta/g, '4').replace(/(\d)\s*[aªº°.]+(?=\s|$)/g, '$1').replace(/\b(aplicacao|de|do|da|com)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
 // dose do produto naquele talhão (0 = não vai)
 const doseEm = (it, nome) => (it.porLote ? it.porLote[nome] || 0 : it.dose);
 const mil = (x) => Math.round(x * 1000) / 1000;
@@ -168,7 +172,8 @@ export function criarRecomendacoes(ctx) {
       ${base0 ? `<p class="cinza-txt">Produtos e doses iguais aos do <b>${esc(base0.talhao)}</b>. Marque os outros talhões e lance.</p>` : r ? '' : `<label class="btn largo">🖼️ Já tenho a imagem pronta: preencher por ela<input type="file" accept="image/*" data-rec-foto hidden></label>
       <div data-rec-lida></div>
       <p class="cinza-txt">Ou monte aqui, com os produtos do estoque da fazenda. No final o app gera a recomendação no modelo padrão, pronta para o WhatsApp.</p>`}
-      <label>Nome da aplicação<input name="titulo" placeholder="Ex.: 2ª aplicação de fungicida" value="${esc(v?.titulo || '')}"></label>
+      <label>Qual aplicação?<select name="tipoAp"></select></label>
+      <label data-outra hidden>Nome da aplicação<input name="titulo" placeholder="Ex.: adubação foliar"></label>
       <div class="dupla"><label>Data para fazer<input type="date" name="data" value="${v?.data || hoje()}" required></label>
       <label>Estágio (opcional)<input name="estagio" placeholder="Ex.: V8–Vn" value="${esc(v?.estagio || '')}"></label></div>
       ${r ? `<label>Área (ha)<input name="area" inputmode="decimal" value="${numBR(r.area)}" required></label>` : blocoTalhoes([])}
@@ -183,6 +188,7 @@ export function criarRecomendacoes(ctx) {
       <label>Orientação para o operador (opcional)<textarea name="obs" rows="2" placeholder="Ex.: ordem de mistura, bico, horário">${esc(v?.obs || '')}</textarea></label>
       <div data-rec-estoque></div>
       <button class="btn primario largo">${r ? 'Salvar alterações' : 'Lançar recomendação'}</button>`, (f) => {
+      const titulo = form.tipoAp.value === 'outra' ? form.titulo.value.trim() : form.tipoAp.value; if (!titulo) { toast(form.tipoAp.value ? 'Digite o nome da aplicação' : 'Escolha qual é a aplicação', 'erro'); return false; }
       const marcados = lotes(); if (!marcados.length) { toast('Marque pelo menos um lote', 'erro'); return false; }
       const semArea = marcados.find((t) => !(t.area > 0)); if (semArea) { toast(`Informe a área de ${semArea.nome}`, 'erro'); return false; }
       const semData = marcados.find((t) => !t.data); if (semData) { toast(`Informe a data de ${semData.nome}`, 'erro'); return false; }
@@ -193,9 +199,10 @@ export function criarRecomendacoes(ctx) {
       const vazio = ts.find((t) => !itensDo(itens, t).length); if (vazio) { toast(`Nenhum produto com dose no ${vazio.nome}`, 'erro'); return false; }
       const falta = balanco(ts, itens).filter((x) => x.falta > 0);
       if (falta.length && !confirm('Falta produto no estoque:\n\n' + falta.map((x) => `${x.nome}: faltam ${fmt(x.falta, 2)} ${x.unid}`).join('\n') + '\n\nLançar a recomendação mesmo assim?')) return false;
-      const base = { titulo: (f.get('titulo') || '').trim(), estagio: (f.get('estagio') || '').trim(), vazao: num(f.get('vazao')) || null, tanque: num(f.get('tanque')) || null, maquina: f.get('maquina') || '', operador: (f.get('operador') || '').trim(), obs: (f.get('obs') || '').trim() };
+      const base = { titulo, estagio: (f.get('estagio') || '').trim(), vazao: num(f.get('vazao')) || null, tanque: num(f.get('tanque')) || null, maquina: f.get('maquina') || '', operador: (f.get('operador') || '').trim(), obs: (f.get('obs') || '').trim() };
       const doc1 = (t) => ({ ...base, data: t.data, area: t.area, itens: itensDo(itens, t) });
-      const b = novoLote(); const novos = []; const fotoId = foto ? salvarFoto(b, foto, { tipo: 'recomendacao' }) : base0?.fotoId || ''; const grupo = base0?.grupo || repetidos[0]?.grupo || Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const b = novoLote(); const novos = [];
+      if (form.tipoAp.value === 'outra' && !tipos().some((t) => chaveTipo(t) === chaveTipo(titulo))) b.set(dc('config', 'tiposAplicacao'), { lista: [...(S.tiposAp || []), titulo].slice(-40) }, { merge: true }); const fotoId = foto ? salvarFoto(b, foto, { tipo: 'recomendacao' }) : base0?.fotoId || ''; const grupo = base0?.grupo || repetidos[0]?.grupo || Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       if (r) b.update(dc('recomendacoes', r.id), { ...doc1(ts[0]), editadoPor: quem().usuarioNome, editadoEm: serverTimestamp() });
       else ts.forEach((t, i) => { const x = { ...doc1(t), talhao: t.nome, ordem: i, grupo, status: 'pendente', assinaAgroSatur: ehDono(), ...(fotoId ? { fotoId } : {}), ...quem() }; novos.push(x); b.set(novoDoc(col('recomendacoes')), { ...x, criadoEm: serverTimestamp() }); });
       try { localStorage.setItem(chaveP, JSON.stringify({ vazao: base.vazao, tanque: base.tanque, maquina: base.maquina })); } catch {}
@@ -203,6 +210,14 @@ export function criarRecomendacoes(ctx) {
         'Não salvou: este lote já foi concluído ou você não tem permissão');
       if (novos.length) setTimeout(() => { const j = lista().filter((x) => x.grupo === grupo); const n = j.find((x) => x.talhao === novos[0].talhao); verImagem(n ? doGrupo(n) : novos); }, 400);
     });
+    const tipos = () => [...TIPOS, ...(S.tiposAp || [])];
+    // marca a opção da lista que corresponde ao nome; se não existir, abre "Outra" com o texto
+    const definirTipo = (nome) => {
+      const achou = tipos().find((t) => chaveTipo(t) === chaveTipo(nome)); const val = !nome ? '' : achou || 'outra';
+      form.tipoAp.innerHTML = `<option value="">Selecione...</option>${tipos().map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}<option value="outra">Outra (digitar)</option>`;
+      form.tipoAp.value = val; form.titulo.value = val === 'outra' ? nome : ''; form.querySelector('[data-outra]').hidden = val !== 'outra';
+    };
+    definirTipo(v?.titulo || ''); form.tipoAp.onchange = () => { form.querySelector('[data-outra]').hidden = form.tipoAp.value !== 'outra'; };
     let foto = null; // imagem pronta enviada pelo administrador
     const datas = {}; // datas mudadas à mão, por lote
     const lotes = () => (r ? [{ nome: r.talhao, area: num(form.area.value), data: form.data.value }]
@@ -258,7 +273,7 @@ export function criarRecomendacoes(ctx) {
     };
     function preencher(l, itens, av) {
       const avisos = []; const igual = (a, b) => { const n = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\b0+(\d)/g, '$1').trim(); return n(a) === n(b); };
-      ['titulo', 'estagio'].forEach((k) => { if (l[k]) form[k].value = l[k]; }); if (l.obs) form.obs.value = l.obs;
+      if (l.titulo) definirTipo(l.titulo); if (l.estagio) form.estagio.value = l.estagio; if (l.obs) form.obs.value = l.obs;
       if (/^\d{4}-\d{2}-\d{2}$/.test(l.data || '')) form.data.value = l.data;
       if (Number(l.vazao) > 0) form.vazao.value = numBR(l.vazao); if (Number(l.tanque) > 0) form.tanque.value = numBR(l.tanque);
       const linhasT = [...form.querySelectorAll('.ts-linha')]; linhasT.forEach((el) => { const c = el.querySelector('[data-ts-chk]'); if (c.checked) c.click(); });
