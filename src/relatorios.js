@@ -38,7 +38,7 @@ function blobBase64(blob) {
 }
 
 // Entrega o arquivo: no app abre o "Compartilhar"; no navegador, baixa.
-async function entregar(blob, arquivo, titulo, ehApp) {
+export async function entregar(blob, arquivo, titulo, ehApp) {
   if (ehApp) {
     const { Filesystem, Directory } = await import('@capacitor/filesystem');
     const { Share } = await import('@capacitor/share');

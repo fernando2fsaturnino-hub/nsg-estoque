@@ -1,0 +1,296 @@
+// ===== Recomendações de aplicação =====
+// O administrador lança a recomendação para um ou mais lotes (cada lote com a sua data) e o app já mostra
+// se o estoque cobre os volumes. O operador vê a lista "Aplicações a fazer", toca em Feito, anota o que mudou
+// (observação, produto acrescentado) e conclui: a aplicação é registrada e o estoque baixa, com ou sem internet.
+// Cada lote é um registro (status pendente/feita). O estoque só baixa na conclusão.
+// Este arquivo é igual nos apps Grandoagro, Alvorada e NSG; o que muda entre eles chega pelo ctx.
+import { imagemRecomendacao, doseTxt, dividirTanques } from './imagem-recomendacao.js';
+import { entregar } from './relatorios.js';
+
+const mil = (x) => Math.round(x * 1000) / 1000;
+
+export function criarRecomendacoes(ctx) {
+  const { S, col, dc, novoLote, novoDoc, increment, serverTimestamp, gravar, toast, modal, esc, num, fmt, numBR, hoje, dataBR, diasPara,
+    prodPorId, optProdutos, buscaProduto, cadastrarProduto, blocoTalhoes, ligarTalhoes, talhoesMarcados, isAdmin, podeLancar, quem, redesenhar, fazenda, ehDono, ehApp, lerImagem, erroLeitura, salvarFoto, verFoto } = ctx;
+  let aberta = null; // cartão aberto na lista
+
+  const lista = () => S.recs.filter((r) => r.status === 'pendente')
+    .sort((a, b) => (a.data || '').localeCompare(b.data || '') || (a.ordem || 0) - (b.ordem || 0) || a.talhao.localeCompare(b.talhao, 'pt-BR', { numeric: true }));
+  const doTalhao = (nome) => lista().filter((r) => r.talhao === nome);
+
+  // Quanto falta de cada produto em cada lote, gastando o estoque na ordem das datas
+  function faltas() {
+    const saldo = {}, out = {};
+    lista().forEach((r) => { out[r.id] = {}; (r.itens || []).forEach((it) => {
+      const id = it.produtoId; if (!(id in saldo)) saldo[id] = Math.max(0, Number(prodPorId(id)?.qtd) || 0);
+      const falta = mil(it.consumo - saldo[id]); saldo[id] = Math.max(0, mil(saldo[id] - it.consumo));
+      if (falta > 0) out[r.id][id] = mil((out[r.id][id] || 0) + falta);
+    }); });
+    return out;
+  }
+  const etiqueta = (data) => { const d = diasPara(data);
+    if (d === null) return ''; if (d < 0) return `<span class="tag vermelho">Atrasada<small>${dataBR(data)}</small></span>`;
+    if (d === 0) return `<span class="tag amarelo">Hoje<small>${dataBR(data)}</small></span>`;
+    return `<span class="tag verde">${d === 1 ? 'Amanhã' : `Em ${d} dias`}<small>${dataBR(data)}</small></span>`; };
+
+  function cartao(botaoNova = false) {
+    const rs = lista(); if (!rs.length) return '';
+    const fs = faltas();
+    return `<div class="card destaque" id="recs"><h3>📋 Aplicações a fazer (${rs.length})${botaoNova && isAdmin() ? '<button class="mini" data-rec-nova>+ nova</button>' : ''}</h3>
+      ${rs.map((r, i) => { const falta = Object.keys(fs[r.id]).length; const abre = aberta === null ? i === 0 : aberta === r.id;
+        return `<div class="rec${abre ? ' aberta' : ''}">
+          <button class="rec-cab" data-rec-abrir="${r.id}" aria-expanded="${abre}"><span><b>${esc(r.talhao)} · ${fmt(r.area, 2)} ha</b><small>${esc(r.titulo || 'Aplicação')}${falta ? ' · <i>⚠️ falta produto</i>' : ''}</small></span>${etiqueta(r.data)}</button>
+          ${abre ? `<div class="rec-corpo">
+            <table class="rec-tab"><tr><th>Produto</th><th>Dose/ha</th><th>No lote</th></tr>
+            ${(r.itens || []).map((it) => { const f = fs[r.id][it.produtoId]; return `<tr><td>${esc(it.produtoNome)}${f ? `<small class="rec-falta">⚠️ faltam ${fmt(f, 2)} ${esc(it.unid)}</small>` : ''}</td><td>${esc(doseTxt(it.dose, it.unid))}</td><td><b>${fmt(it.consumo, 2)} ${esc(it.unid)}</b></td></tr>`; }).join('')}
+            ${r.vazao ? `<tr><td>Volume de calda</td><td>${fmt(r.vazao, 1)} L</td><td><b>${fmt(r.vazao * r.area, 0)} L</b></td></tr>` : ''}</table>
+            ${r.maquina || r.operador ? `<p class="cinza-txt">${esc([r.maquina, r.operador && 'Operador: ' + r.operador].filter(Boolean).join(' · '))}</p>` : ''}
+            ${r.obs ? `<p class="rec-obs">📝 ${esc(r.obs)}</p>` : ''}
+            <small class="cinza-txt">Recomendado por ${esc(r.usuarioNome || '')}</small>
+            <button class="btn largo rec-img" data-rec-img="${r.id}">🖼️ Ver recomendação completa</button>
+            ${podeLancar() ? `<button class="btn primario largo" data-rec-feito="${r.id}">✅ Feito</button>` : ''}
+            ${isAdmin() ? `<div class="rec-adm"><button class="mini" data-rec-editar="${r.id}">✏️ editar</button><button class="mini perigo" data-rec-cancelar="${r.id}">cancelar recomendação</button></div>` : ''}
+          </div>` : ''}</div>`; }).join('')}
+    </div>`;
+  }
+
+  // Linhas de produto + dose, usadas no lançamento e na conclusão. A dose pode ser em mL/g ou L/kg:
+  // enquanto a pessoa não escolhe, número abaixo de 10 vale L ou kg e de 10 para cima vale mL ou g.
+  function linhasProduto(form, caixa, { novo = false, ordem = false } = {}) {
+    let n = 0;
+    const els = () => [...caixa.querySelectorAll('[data-rl]')].map((el) => { const i = el.dataset.rl; return { el, sel: form['p' + i], d: form['d' + i], u: form['u' + i], c: el.querySelector('[data-rc]') }; });
+    const unidades = (x) => { const p = prodPorId(x.sel.value); const un = p?.unid || 'L';
+      const ops = un === 'L' ? ['mL', 'L'] : un === 'kg' ? ['g', 'kg'] : [un];
+      if (x.u.dataset.un !== un) { x.u.dataset.un = un; x.u.dataset.mao = ''; x.u.innerHTML = ops.map((o) => `<option>${esc(o)}</option>`).join(''); }
+      if (!x.u.dataset.mao) x.u.value = ops.length > 1 && num(x.d.value) < 10 ? ops[1] : ops[0]; };
+    const dose = (x) => { const v = num(x.d.value); return x.u.value === 'mL' || x.u.value === 'g' ? v / 1000 : v; };
+    const add = (it = null) => {
+      const i = n++;
+      caixa.insertAdjacentHTML('beforeend', `<div class="item-aplic com-un" data-rl="${i}"><select name="p${i}">${optProdutos()}</select><input name="d${i}" inputmode="decimal" placeholder="dose" aria-label="Dose por hectare"><select name="u${i}" aria-label="Unidade da dose"></select><div class="cons"><span data-rc></span>${ordem ? '<button type="button" class="mini" data-rl-sobe>▲ subir</button>' : ''}</div></div>`);
+      const x = els().at(-1); if (it) x.sel.value = it.produtoId;
+      unidades(x);
+      if (it) { const peq = it.dose < 1 && (it.unid === 'L' || it.unid === 'kg'); x.u.value = peq ? (it.unid === 'L' ? 'mL' : 'g') : it.unid; x.u.dataset.mao = '1'; x.d.value = !it.dose ? '' : numBR(peq ? mil(it.dose * 1000) : it.dose); }
+      if (it?.solta) { x.u.dataset.mao = ''; unidades(x); }
+      x.u.addEventListener('change', () => { x.u.dataset.mao = '1'; });
+      buscaProduto?.(x.sel, { novo: novo && cadastrarProduto ? (c, t) => cadastrarProduto(x.sel, c, t) : null });
+      const sobe = x.el.querySelector('[data-rl-sobe]');
+      if (sobe) sobe.onclick = () => { const ant = x.el.previousElementSibling; if (ant) { caixa.insertBefore(x.el, ant); form.dispatchEvent(new Event('change')); } };
+    };
+    const digitado = (x) => x.sel.nextElementSibling?.querySelector?.('[data-bp]')?.value.trim();
+    // devolve os itens na ordem da tela; com avisar=true mostra o erro da linha incompleta e devolve null
+    const ler = (avisar = false) => {
+      const itens = [];
+      for (const x of els()) {
+        const p = prodPorId(x.sel.value); const d = dose(x);
+        if (avisar && !p && (x.d.value.trim() || digitado(x))) { toast('Escolha o produto na lista ou apague a linha', 'erro'); return null; }
+        if (avisar && p && !(d > 0)) { toast(`Informe a dose de ${p.nome}`, 'erro'); return null; }
+        if (p && d > 0) itens.push({ produtoId: p.id, produtoNome: p.nome, unid: p.unid, dose: Math.round(d * 1e6) / 1e6 });
+      }
+      return itens;
+    };
+    const consumo = (area) => els().forEach((x) => { unidades(x); const p = prodPorId(x.sel.value); const d = dose(x);
+      x.c.textContent = p && d > 0 && area > 0 ? `${doseTxt(d, p.unid)}/ha = ${fmt(d * area, 2)} ${p.unid}` : p ? `Tem ${fmt(p.qtd, 2)} ${p.unid} em estoque` : ''; });
+    const limpar = () => { caixa.innerHTML = ''; };
+    return { add, ler, consumo, limpar };
+  }
+
+  // ---------- Imagem no modelo AgroSatur (para o WhatsApp) ----------
+  // junta os lotes lançados juntos que continuam com a mesma calda
+  async function verImagem(rs) {
+    const r = rs[0]; const fz = fazenda(); const doFernando = !!r.assinaAgroSatur;
+    const nomeP = (it) => { const p = prodPorId(it.produtoId); return { nome: it.produtoNome + (p?.marca ? ` (${p.marca})` : ''), curto: it.produtoNome, detalhe: [p?.ativo, p?.segmento?.toLowerCase()].filter(Boolean).join(' · '), unid: it.unid, dose: it.dose }; };
+    let blob;
+    try {
+      blob = await imagemRecomendacao({ titulo: r.titulo || 'Aplicação', estagio: r.estagio || '', fazenda: fz.nome, proprietario: fz.proprietario, maquina: r.maquina, obs: r.obs,
+        lotes: rs.map((x) => ({ nome: x.talhao, area: x.area, data: x.data })), itens: r.itens.map(nomeP), vazao: r.vazao || 0, tanque: r.tanque || 0,
+        logo: doFernando ? './logo-agrosatur.png' : fz.logo,
+        // só sai assinada pela AgroSatur a recomendação que o próprio Fernando lançou
+        assinatura: doFernando ? [['Eng. Agr. Fernando Ferreira Saturnino', 'CREA 334164/D-TO – AgroSatur Consultoria'], ['(63) 99918-1922', 'agrosaturconsultoria@gmail.com']] : [['Lançado por ' + (r.usuarioNome || ''), fz.nome], []] });
+    } catch (e) { console.error(e); return toast('Não foi possível montar a imagem', 'erro'); }
+    const url = URL.createObjectURL(blob);
+    const { form } = modal('🖼️ Recomendação', `<img class="rec-prev" src="${url}" alt="Recomendação de aplicação"><button class="btn primario largo">📤 Enviar no WhatsApp ou salvar</button>${r.fotoId ? '<button type="button" class="btn largo" data-rec-orig>📎 Ver a imagem original enviada</button>' : ''}`, () => {
+      const nome = `Recomendacao ${fz.curto || fz.nome} ${rs.map((x) => x.talhao).join(' ')}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').slice(0, 90) + '.png';
+      entregar(blob, nome, 'Recomendação de aplicação', ehApp()).catch((e) => { console.error(e); toast('Não foi possível enviar a imagem', 'erro'); });
+      return false;
+    });
+    const orig = form.querySelector('[data-rec-orig]'); if (orig) orig.onclick = () => verFoto(r.fotoId, 'Recomendação enviada');
+    form.querySelector('img').onclick = () => window.open(url, '_blank');
+  }
+  const mesmaCalda = (r) => { const k = (x) => JSON.stringify([x.grupo || x.id, x.titulo, x.estagio, x.vazao, x.tanque, x.maquina, x.obs, (x.itens || []).map((i) => [i.produtoId, i.dose])]); return lista().filter((x) => k(x) === k(r)); };
+
+  // ---------- Lançar (ou editar) a recomendação ----------
+  function lancar(id = null) {
+    if (!isAdmin()) return;
+    const r = id ? S.recs.find((x) => x.id === id) : null; if (id && !r) return;
+    // vazão, tanque e máquina da última recomendação lançada neste aparelho, por fazenda
+    const chaveP = 'rec-padrao:' + (fazenda().id || ''); let padrao = {}; try { padrao = JSON.parse(localStorage.getItem(chaveP) || '{}') || {}; } catch {}
+    const { form } = modal(r ? 'Editar recomendação – ' + esc(r.talhao) : '📋 Lançar recomendação', `
+      ${r ? '' : `<label class="btn largo">🖼️ Já tenho a imagem pronta: preencher por ela<input type="file" accept="image/*" data-rec-foto hidden></label>
+      <div data-rec-lida></div>
+      <p class="cinza-txt">Ou monte aqui, com os produtos do estoque da fazenda. No final o app gera a recomendação no modelo padrão, pronta para o WhatsApp.</p>`}
+      <label>Nome da aplicação<input name="titulo" placeholder="Ex.: 2ª aplicação de fungicida" value="${esc(r?.titulo || '')}"></label>
+      <div class="dupla"><label>Data para fazer<input type="date" name="data" value="${r?.data || hoje()}" required></label>
+      <label>Estágio (opcional)<input name="estagio" placeholder="Ex.: V8–Vn" value="${esc(r?.estagio || '')}"></label></div>
+      ${r ? `<label>Área (ha)<input name="area" inputmode="decimal" value="${numBR(r.area)}" required></label>` : blocoTalhoes([])}
+      <div data-rec-datas></div>
+      <h4>Produtos da calda <small>(dose por hectare, na ordem de mistura)</small></h4>
+      <div data-rec-itens></div>
+      <button type="button" class="btn mini-btn" data-rec-mais>+ adicionar produto</button>
+      <div class="dupla"><label>Vazão (L/ha)<input name="vazao" inputmode="decimal" value="${numBR(r ? r.vazao : padrao.vazao)}"></label>
+      <label>Tanque (L)<input name="tanque" inputmode="decimal" value="${numBR(r ? r.tanque : padrao.tanque)}"></label></div>
+      <div class="dupla"><label>Máquina<select name="maquina"><option value="">–</option>${S.maquinas.map((m) => `<option ${(r ? r.maquina : padrao.maquina) === m.nome ? 'selected' : ''}>${esc(m.nome)}</option>`).join('')}</select></label>
+      <label>Operador (opcional)<input name="operador" value="${esc(r?.operador || '')}"></label></div>
+      <label>Orientação para o operador (opcional)<textarea name="obs" rows="2" placeholder="Ex.: ordem de mistura, bico, horário">${esc(r?.obs || '')}</textarea></label>
+      <div data-rec-estoque></div>
+      <button class="btn primario largo">${r ? 'Salvar alterações' : 'Lançar recomendação'}</button>`, (f) => {
+      const ts = lotes(); if (!ts.length) { toast('Marque pelo menos um lote', 'erro'); return false; }
+      const semArea = ts.find((t) => !(t.area > 0)); if (semArea) { toast(`Informe a área de ${semArea.nome}`, 'erro'); return false; }
+      const semData = ts.find((t) => !t.data); if (semData) { toast(`Informe a data de ${semData.nome}`, 'erro'); return false; }
+      const itens = linhas.ler(true); if (!itens) return false;
+      if (!itens.length) { toast('Inclua ao menos um produto com dose', 'erro'); return false; }
+      const falta = balanco(ts, itens).filter((x) => x.falta > 0);
+      if (falta.length && !confirm('Falta produto no estoque:\n\n' + falta.map((x) => `${x.nome}: faltam ${fmt(x.falta, 2)} ${x.unid}`).join('\n') + '\n\nLançar a recomendação mesmo assim?')) return false;
+      const base = { titulo: (f.get('titulo') || '').trim(), estagio: (f.get('estagio') || '').trim(), vazao: num(f.get('vazao')) || null, tanque: num(f.get('tanque')) || null, maquina: f.get('maquina') || '', operador: (f.get('operador') || '').trim(), obs: (f.get('obs') || '').trim() };
+      const doc1 = (t) => ({ ...base, data: t.data, area: t.area, itens: itens.map((it) => ({ ...it, consumo: mil(it.dose * t.area) })) });
+      const b = novoLote(); const novos = []; const fotoId = foto ? salvarFoto(b, foto, { tipo: 'recomendacao' }) : ''; const grupo = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      if (r) b.update(dc('recomendacoes', r.id), { ...doc1(ts[0]), editadoPor: quem().usuarioNome, editadoEm: serverTimestamp() });
+      else ts.forEach((t, i) => { const x = { ...doc1(t), talhao: t.nome, ordem: i, grupo, status: 'pendente', assinaAgroSatur: ehDono(), ...(fotoId ? { fotoId } : {}), ...quem() }; novos.push(x); b.set(novoDoc(col('recomendacoes')), { ...x, criadoEm: serverTimestamp() }); });
+      try { localStorage.setItem(chaveP, JSON.stringify({ vazao: base.vazao, tanque: base.tanque, maquina: base.maquina })); } catch {}
+      gravar(b, r ? 'Recomendação alterada' : `Recomendação lançada para ${ts.length > 1 ? ts.length + ' lotes' : ts[0].nome}`,
+        'Não salvou: este lote já foi concluído ou você não tem permissão');
+      if (novos.length) setTimeout(() => verImagem(novos), 400);
+    });
+    let foto = null; // imagem pronta enviada pelo administrador
+    const datas = {}; // datas mudadas à mão, por lote
+    const lotes = () => (r ? [{ nome: r.talhao, area: num(form.area.value), data: form.data.value }]
+      : talhoesMarcados(form).map((t) => ({ ...t, data: datas[t.nome] ?? form.data.value })));
+    const linhas = linhasProduto(form, form.querySelector('[data-rec-itens]'), { novo: true, ordem: true });
+    function balanco(ts, itens) {
+      const pr = {};
+      itens.forEach((it) => { const x = pr[it.produtoId] ||= { id: it.produtoId, nome: it.produtoNome, unid: it.unid, precisa: 0 }; ts.forEach((t) => { x.precisa = mil(x.precisa + (t.area > 0 ? it.dose * t.area : 0)); }); });
+      return Object.values(pr).map((x) => {
+        const tem = Number(prodPorId(x.id)?.qtd) || 0;
+        const reservado = mil(S.recs.filter((o) => o.status === 'pendente' && o.id !== r?.id).reduce((a, o) => a + (o.itens || []).filter((i) => i.produtoId === x.id).reduce((s, i) => s + i.consumo, 0), 0));
+        return { ...x, tem, reservado, falta: Math.max(0, mil(x.precisa - Math.max(0, tem - reservado))) };
+      });
+    }
+    let nomesDatas = '';
+    const atualiza = () => {
+      const ts = lotes(); const area = mil(ts.reduce((a, t) => a + (t.area > 0 ? t.area : 0), 0));
+      linhas.consumo(area);
+      const cx = form.querySelector('[data-rec-datas]'); const chave = ts.map((t) => t.nome).join('|') + '#' + form.data.value;
+      if (!r && chave !== nomesDatas) { nomesDatas = chave;
+        cx.innerHTML = ts.length > 1 ? `<h4>Data de cada lote</h4>${ts.map((t) => `<div class="rec-data"><span>${esc(t.nome)}</span><input type="date" data-rec-data="${esc(t.nome)}" aria-label="Data de ${esc(t.nome)}" value="${t.data}"></div>`).join('')}` : '';
+        cx.querySelectorAll('[data-rec-data]').forEach((inp) => inp.onchange = () => { datas[inp.dataset.recData] = inp.value; }); }
+      const bal = balanco(ts, linhas.ler()); const vaz = num(form.vazao.value); const tq = dividirTanques(area, vaz, num(form.tanque.value)); const faltam = bal.filter((x) => x.falta > 0).length;
+      form.querySelector('[data-rec-estoque]').innerHTML = !bal.length || !(area > 0) ? '' : `<div class="rec-est ${faltam ? 'ruim' : 'bom'}"><b>${faltam ? `⚠️ Falta estoque de ${faltam} produto${faltam > 1 ? 's' : ''}` : '✅ Tem todos os produtos em estoque'}</b>
+        <small>${fmt(area, 2)} ha${vaz > 0 ? ` · ${fmt(vaz * area, 0)} L de calda` : ''}${tq ? ` · ${tq.cheios} tanque${tq.cheios === 1 ? '' : 's'} cheio${tq.cheios === 1 ? '' : 's'}${tq.resto ? ` + 1 de ${fmt(tq.resto, 2)} ha` : ''}` : ''}</small>
+        ${bal.map((x) => `<div class="linha"><span>${x.falta > 0 ? '❌' : '✅'} ${esc(x.nome)}<small>Tem ${fmt(x.tem, 2)} ${esc(x.unid)}${x.reservado ? ` · ${fmt(x.reservado, 2)} já em outras recomendações` : ''}${x.falta > 0 ? ` · <i class="rec-falta">faltam ${fmt(x.falta, 2)} ${esc(x.unid)}</i>` : ''}</small></span><b>${fmt(x.precisa, 2)} ${esc(x.unid)}</b></div>`).join('')}</div>`;
+    };
+    if (!r) {
+      form.querySelector('.ts-cab').innerHTML = '<b>Lotes</b><small>Marque todos os que vão receber esta aplicação</small>';
+      ligarTalhoes(form);
+    }
+    if (r) r.itens.forEach((it) => linhas.add(it)); else for (let i = 0; i < 3; i++) linhas.add();
+    form.querySelector('[data-rec-mais]').onclick = () => linhas.add();
+    const inp = form.querySelector('[data-rec-foto]');
+    if (inp) inp.onchange = async () => {
+      const arq = inp.files[0]; inp.value = ''; if (!arq) return; const av = form.querySelector('[data-rec-lida]');
+      if (!S.online) return toast('Para ler a imagem precisa de internet. Dá para montar digitando.', 'erro');
+      av.innerHTML = '<p class="aviso-ia">🤖 Lendo a recomendação...</p>'; const salvar = form.querySelector('.btn.primario'); salvar.disabled = true;
+      try {
+        const x = await lerImagem(arq); if (!form.isConnected) return;
+        const itens = (x.lido.itens || []).filter((i) => i.descricao || i.produtoId); if (!itens.length) throw new Error('não encontrei produtos na imagem.');
+        foto = x.foto; preencher(x.lido, itens, av);
+      } catch (e) { console.error(e); av.innerHTML = `<p class="aviso-ia">${esc(erroLeitura(e))}</p>`; } finally { salvar.disabled = false; }
+    };
+    function preencher(l, itens, av) {
+      const avisos = []; const igual = (a, b) => { const n = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\b0+(\d)/g, '$1').trim(); return n(a) === n(b); };
+      ['titulo', 'estagio'].forEach((k) => { if (l[k]) form[k].value = l[k]; }); if (l.obs) form.obs.value = l.obs;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(l.data || '')) form.data.value = l.data;
+      if (Number(l.vazao) > 0) form.vazao.value = numBR(l.vazao); if (Number(l.tanque) > 0) form.tanque.value = numBR(l.tanque);
+      const linhasT = [...form.querySelectorAll('.ts-linha')]; linhasT.forEach((el) => { const c = el.querySelector('[data-ts-chk]'); if (c.checked) c.click(); });
+      const vistos = [];
+      (l.talhoes || []).forEach((t) => { const el = linhasT.find((x) => igual(x.dataset.tsNome, t.nome)); if (!el) { avisos.push(`Lote "${t.nome}" não está no cadastro: marque na lista.`); return; }
+        const c = el.querySelector('[data-ts-chk]'); if (!c.checked) c.click(); if (Number(t.area) > 0) el.querySelector('[data-ts-area]').value = numBR(t.area);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(t.data || '')) datas[el.dataset.tsNome] = t.data; vistos.push(el); });
+      linhas.limpar();
+      itens.forEach((it) => {
+        const p = prodPorId(it.produtoId); const u = String(it.unidade || '').toLowerCase(); const bruto = Number(it.dose) || 0;
+        const peq = u === 'ml' || u === 'g'; const fam = u === 'ml' || u === 'l' ? 'L' : u === 'g' || u === 'kg' ? 'kg' : ''; const d = peq ? bruto / 1000 : bruto;
+        if (p && fam && fam !== p.unid) { avisos.push(`${p.nome}: na imagem a dose está em ${it.unidade} e no estoque ele é controlado em ${p.unid}. Digite a dose.`); linhas.add({ produtoId: p.id, unid: p.unid, dose: '' }); return; }
+        if (!p) avisos.push(`"${it.descricao}" (${String(bruto).replace('.', ',')} ${it.unidade || ''}/ha) não está no estoque: escolha o produto na linha vazia.`);
+        linhas.add(p ? { produtoId: p.id, unid: p.unid, dose: d || '' } : { produtoId: '', solta: true, unid: fam || 'L', dose: d || '' });
+      });
+      av.innerHTML = `<p class="aviso-ia">🤖 Preenchi pela imagem. <b>Confira lotes, produtos e doses antes de lançar.</b></p>${avisos.length ? `<p class="aviso-ia">${avisos.map(esc).join('<br>')}</p>` : ''}`;
+      nomesDatas = ''; atualiza();
+    }
+    form.addEventListener('input', atualiza); form.addEventListener('change', atualiza); atualiza();
+  }
+
+  function cancelar(id) {
+    const r = S.recs.find((x) => x.id === id); if (!r || !isAdmin()) return;
+    if (!confirm(`Cancelar a recomendação do ${r.talhao} (${dataBR(r.data)})?\n\nEla sai da lista do operador. O estoque não muda.`)) return;
+    const b = novoLote(); b.delete(dc('recomendacoes', id)); gravar(b, 'Recomendação cancelada', 'Não cancelou: este lote já foi concluído ou você não tem permissão');
+  }
+
+  // ---------- Feito: observação, produto acrescentado e concluir ----------
+  // op (opcional): aplicação iniciada/finalizada com foto que está sendo concluída por esta recomendação
+  function concluir(id, op = null) {
+    const r = S.recs.find((x) => x.id === id); if (!r || !podeLancar()) return;
+    const { form } = modal('✅ Aplicação feita – ' + esc(r.talhao), `
+      <p><b>${esc(r.titulo || 'Aplicação')}</b><br><small class="cinza-txt">Sem nada para anotar? É só tocar em Concluir.</small></p>
+      <div class="dupla"><label>Data em que foi feita<input type="date" name="data" value="${op?.data || hoje()}" max="${hoje()}" required></label>
+      <label>Área aplicada (ha)<input name="area" inputmode="decimal" value="${numBR(r.area)}" required></label></div>
+      <div data-rec-resumo></div>
+      <label>Alguma observação?<textarea name="obs" rows="2" placeholder="Ex.: parou por chuva, terminou de manhã"></textarea></label>
+      <h4>Foi acrescentado algum produto?</h4>
+      <div data-rec-itens></div>
+      <button type="button" class="btn largo" data-rec-mais>➕ Acrescentar produto</button>
+      <button class="btn primario largo rec-concluir">Concluir aplicação</button>`, (f) => {
+      const area = num(f.get('area')); if (!(area > 0)) { toast('Informe a área aplicada', 'erro'); return false; }
+      const extras = linhas.ler(true); if (!extras) return false;
+      const itens = todos(area, extras); const data = f.get('data');
+      const semCad = itens.filter((it) => !prodPorId(it.produtoId));
+      if (semCad.length) { toast('Produto fora do cadastro: ' + semCad.map((x) => x.produtoNome).join(', ') + '. Avise o administrador.', 'erro'); return false; }
+      const baixa = {}; itens.forEach((it) => { baixa[it.produtoId] = mil((baixa[it.produtoId] || 0) + it.consumo); });
+      const ids = Object.keys(baixa);
+      const perto = S.aplic.find((a) => a.talhao === r.talhao && Math.abs((new Date(a.data) - new Date(data)) / 86400000) <= 2 && (a.itens || []).some((it) => baixa[it.produtoId]));
+      if (perto && !confirm(`Já existe uma aplicação lançada no ${r.talhao} em ${dataBR(perto.data)} com produto igual. Se for a mesma, o estoque vai baixar duas vezes.\n\nConcluir mesmo assim?`)) return false;
+      const falta = ids.filter((p) => baixa[p] > (Number(prodPorId(p).qtd) || 0));
+      if (falta.length && !confirm('O saldo no app é menor que o usado em: ' + falta.map((p) => prodPorId(p).nome).join(', ') + '.\n\nConcluir mesmo assim?')) return false;
+      const obsOp = (f.get('obs') || '').trim(); const operador = r.operador || quem().usuarioNome;
+      const b = novoLote(); const aref = novoDoc(col('aplicacoes'));
+      b.set(aref, { data, talhao: r.talhao, area, maquina: r.maquina || op?.maquina || '', vazao: r.vazao || null, operador, obs: [r.titulo, op?.obs, obsOp].filter(Boolean).join(' · '), itens,
+        recomendacaoId: id, ...(op ? { operacaoId: op.id } : {}), ...quem(), criadoEm: serverTimestamp() });
+      itens.forEach((it) => b.set(novoDoc(col('movimentos')), { tipo: 'aplicacao', aplicacaoId: aref.id, produtoId: it.produtoId, produtoNome: it.produtoNome, unid: it.unid, qtd: it.consumo, data, talhao: r.talhao,
+        obs: `${doseTxt(it.dose, it.unid)}/ha em ${fmt(area, 2)} ha${it.extra ? ' (acrescentado)' : ''}`, ...quem(), criadoEm: serverTimestamp() }));
+      ids.forEach((p) => b.update(dc('produtos', p), { qtd: increment(-baixa[p]), atualizadoEm: serverTimestamp() }));
+      // a regra do banco só aceita concluir o que ainda está pendente: se dois celulares concluírem, só o primeiro baixa o estoque
+      b.update(dc('recomendacoes', id), { status: 'feita', aplicacaoId: aref.id, feitaEm: data, feitaPor: quem().usuarioNome, concluidaEm: serverTimestamp() });
+      if (op) b.update(dc('operacoes', op.id), { aplicacaoId: aref.id });
+      aberta = null;
+      gravar(b, `${r.talhao} concluído – baixa de ${ids.length} produto(s)`, `${r.talhao} já tinha sido concluído em outro celular ou foi cancelado. Esta conclusão não foi lançada.`);
+    });
+    const linhas = linhasProduto(form, form.querySelector('[data-rec-itens]'));
+    const todos = (area, extras) => [...r.itens.map(({ produtoId, produtoNome, unid, dose }) => ({ produtoId, produtoNome, unid, dose })), ...extras.map((x) => ({ ...x, extra: true }))].map((it) => ({ ...it, consumo: mil(it.dose * area) }));
+    const atualiza = () => { const area = num(form.area.value); linhas.consumo(area);
+      form.querySelector('[data-rec-resumo]').innerHTML = !(area > 0) ? '' : `<div class="rec-est"><b>Vai baixar do estoque</b>${todos(area, linhas.ler()).map((it) => `<div class="linha"><span>${esc(it.produtoNome)}${it.extra ? ' <span class="tag amarelo">acrescentado</span>' : ''}</span><b>${fmt(it.consumo, 2)} ${esc(it.unid)}</b></div>`).join('')}</div>`; };
+    const mais = form.querySelector('[data-rec-mais]');
+    mais.onclick = () => { linhas.add(); mais.textContent = '➕ Acrescentar mais um'; atualiza(); };
+    form.addEventListener('input', atualiza); form.addEventListener('change', atualiza); atualiza();
+  }
+
+  function ligar(raiz) {
+    raiz.querySelectorAll('[data-rec-nova]').forEach((b) => b.onclick = () => lancar());
+    raiz.querySelectorAll('[data-rec-abrir]').forEach((b) => b.onclick = () => { aberta = b.getAttribute('aria-expanded') === 'true' ? '' : b.dataset.recAbrir; redesenhar(); });
+    raiz.querySelectorAll('[data-rec-feito]').forEach((b) => b.onclick = () => concluir(b.dataset.recFeito));
+    raiz.querySelectorAll('[data-rec-img]').forEach((b) => b.onclick = () => { const r = S.recs.find((x) => x.id === b.dataset.recImg); if (r) verImagem(mesmaCalda(r)); });
+    raiz.querySelectorAll('[data-rec-editar]').forEach((b) => b.onclick = () => lancar(b.dataset.recEditar));
+    raiz.querySelectorAll('[data-rec-cancelar]').forEach((b) => b.onclick = () => cancelar(b.dataset.recCancelar));
+  }
+  // Aplicação concluída que foi excluída: o lote volta para a lista do operador
+  const reabrir = (b, aplic) => { if (aplic.recomendacaoId) b.update(dc('recomendacoes', aplic.recomendacaoId), { status: 'pendente', aplicacaoId: '', feitaEm: '', feitaPor: '' }); };
+
+  return { cartao, ligar, lancar, concluir, reabrir, doTalhao };
+}

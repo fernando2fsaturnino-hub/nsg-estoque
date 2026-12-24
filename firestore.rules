@@ -78,6 +78,16 @@ service cloud.firestore {
       allow create, update: if lanca();
       allow delete: if admin();
     }
+    // Recomendações: o administrador lança; quem lança conclui, e só uma vez (a segunda conclusão é recusada inteira)
+    match /recomendacoes/{id} {
+      allow read: if consulta();
+      allow create: if admin();
+      allow update: if (admin() && resource.data.status == 'pendente' && request.resource.data.status == 'pendente')
+        || (lanca() && resource.data.status == 'pendente' && request.resource.data.status == 'feita'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'aplicacaoId', 'feitaEm', 'feitaPor', 'concluidaEm']))
+        || (admin() && resource.data.status == 'feita' && request.resource.data.status == 'pendente');
+      allow delete: if dono() || (admin() && resource.data.status == 'pendente');
+    }
     match /solicitacoes/{id} {
       allow read: if consulta();
       allow create: if lanca();

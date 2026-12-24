@@ -3,7 +3,7 @@ import { initializeApp } from 'firebase/app';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   collection, doc, onSnapshot, writeBatch, increment, serverTimestamp,
-  query, orderBy, limit, getDocs, getDoc
+  query, where, orderBy, limit, getDocs, getDoc
 } from 'firebase/firestore';
 import {
   initializeAuth, indexedDBLocalPersistence, browserLocalPersistence,
@@ -14,6 +14,7 @@ import DADOS from './dados-iniciais.js';
 import { gerarPDF, gerarCSV } from './relatorios.js';
 import { lerFoto, fotoParaLeitura, mensagemErro } from './leitura.js';
 import { recortarFoto } from './recorte.js';
+import { criarRecomendacoes } from './recomendacoes.js';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { registrarPush } from './push.js';
 import { calcularAlertasFungicida, textoAlerta, idNotificacao, diasDeAviso } from './alerta-fungicida.js';
@@ -83,7 +84,7 @@ const auth = initializeAuth(fbApp, { persistence: [indexedDBLocalPersistence, br
 const S = {
   user: null, papel: null, nomeUsuario: '', fin: false,
   produtos: [], lotes: [], movs: [], aplic: [], comb: [],
-  maquinas: [], talhoes: [], usuarios: [], pend: [], oper: [], solic: [], tanque: null, notas: [], precos: [],
+  maquinas: [], talhoes: [], usuarios: [], pend: [], oper: [], recs: [], solic: [], tanque: null, notas: [], precos: [],
   tela: 'inicio', filtroSeg: 'Todos', busca: '', online: navigator.onLine,
   pendentes: false, carregado: false, atualizacao: null
 };
@@ -118,8 +119,8 @@ function toast(msg, tipo = 'ok') {
 }
 
 // grava sem esperar o servidor (funciona offline; sincroniza quando voltar a internet)
-function gravar(batch, msg) {
-  batch.commit().catch((e) => { console.error(e); toast('Erro ao salvar: ' + (e.code === 'permission-denied' ? 'sem permissão' : e.message), 'erro'); });
+function gravar(batch, msg, msgRecusa = '') {
+  batch.commit().catch((e) => { console.error(e); toast(e.code === 'permission-denied' && msgRecusa ? msgRecusa : 'Erro ao salvar: ' + (e.code === 'permission-denied' ? 'sem permissão' : e.message), 'erro'); });
   toast(S.online ? msg : msg + ' (sem internet – sincroniza depois)');
 }
 
@@ -206,6 +207,7 @@ function iniciarDados() {
   ouvir(collection(db, 'maquinas'), 'maquinas', ord);
   ouvir(collection(db, 'talhoes'), 'talhoes', ord);
   ouvir(collection(db, 'solicitacoes'), 'solic');
+  ouvir(query(collection(db, 'recomendacoes'), where('status', '==', 'pendente')), 'recs');
   ouvir(query(collection(db, 'operacoes'), orderBy('inicio', 'desc'), limit(200)), 'oper');
   ouvir(collection(db, 'pendentes'), 'pend', (a) => a.sort((x, y) => (y.data || '').localeCompare(x.data || '')));
   const un = onSnapshot(doc(db, 'config', 'tanque'), (d) => { S.tanque = d.exists() ? d.data() : null; agendarRender(); });
@@ -318,6 +320,7 @@ function telaInicio() {
     <div class="painel-dia">
       ${resumo.length ? resumo.join('') : '<div class="res ok"><b>✓</b><span>Tudo em dia, nenhum alerta agora</span></div>'}
     </div>
+    ${REC.cartao(true)}
     ${cardClima()}
     ${podeLancar() ? `<h4 class="titulo-sec">O que você vai fazer?</h4>
     <div class="tiles">
@@ -383,7 +386,7 @@ function telaEstoque() {
 }
 function telaAplicacoes() {
   const temHist = S.aplic.some((a) => a.historico);
-  return `${podeLancar() ? `<button class="btn primario largo" data-acao="iniciar-operacao">▶️ Iniciar aplicação no talhão (foto)</button><button class="btn largo" data-acao="nova-aplicacao">🚜 Registrar nova aplicação</button><button class="btn largo" data-acao="ler-foto">🤖 Lançar pela foto do caderno</button>` : ''}
+  return `${isAdmin() ? '<button class="btn primario largo" data-rec-nova>📋 Lançar recomendação</button>' : ''}${REC.cartao()}${podeLancar() ? `<button class="btn primario largo" data-acao="iniciar-operacao">▶️ Iniciar aplicação no talhão (foto)</button><button class="btn largo" data-acao="nova-aplicacao">🚜 Registrar nova aplicação</button><button class="btn largo" data-acao="ler-foto">🤖 Lançar pela foto do caderno</button>` : ''}
     ${listaOperacoes()}
     ${ehDono() && !temHist ? `<div class="card"><h3>📥 Importar histórico de aplicações</h3><p class="cinza-txt">Aplicações já lançadas na planilha da AgroSatur. Entram só como histórico – o estoque NÃO é descontado de novo.</p>
       <label class="btn">Escolher arquivo<input type="file" data-importar-aplic hidden></label>
@@ -991,6 +994,8 @@ function formAplicacao(pre = null) {
     const baixa = {}; // total de cada produto, somando os talhões
     registros.forEach((r) => r.itens.forEach((it) => { baixa[it.produtoId] = mil((baixa[it.produtoId] || 0) + it.consumo); }));
     const falta = Object.keys(baixa).filter((id) => baixa[id] > (prodPorId(id).qtd || 0));
+    const comRec = ts.filter((t) => REC.doTalhao(t.nome).some((x) => x.itens.some((it) => baixa[it.produtoId])));
+    if (comRec.length && !confirm(`Há recomendação esperando em ${comRec.map((t) => t.nome).join(', ')} com produto igual. Se for a mesma aplicação, toque em CANCELAR e conclua pelo botão Feito, para o estoque não baixar duas vezes.\n\nSalvar mesmo assim?`)) return false;
     if (falta.length && !confirm('Saldo insuficiente para: ' + falta.map((id) => prodPorId(id).nome).join(', ') + '. Salvar mesmo assim?')) return false;
     const b = writeBatch(db);
     const base = { data: f.get('data'), maquina: f.get('maquina') || '', vazao: num(f.get('vazao')) || null, operador: f.get('operador') || '' };
@@ -1043,6 +1048,14 @@ function formAplicacao(pre = null) {
     fechar(); executarLeitura('caderno', grande, peq, { operacao: { ...o, id: pre.operacaoId } });
   };
 }
+
+// ---------------- Recomendações (lançar, lista do operador e botão Feito) ----------------
+const REC = criarRecomendacoes({
+  S, col: (n) => collection(db, n), dc: (n, i) => doc(db, n, i), novoLote: () => writeBatch(db), novoDoc: (c) => doc(c), increment, serverTimestamp,
+  gravar, toast, modal, esc, num, fmt, numBR: (v) => numBR(v), hoje, dataBR, diasPara, prodPorId, optProdutos, 
+  blocoTalhoes, ligarTalhoes, talhoesMarcados, isAdmin, podeLancar, quem, redesenhar: () => render(), fazenda: () => ({ ...FAZENDA, logo: './logo-fazenda.png' }), ehDono, ehApp, salvarFoto, verFoto,
+  lerImagem: async (arq) => { const lido = await lerFoto(fbApp, await fotoParaLeitura(arq, 2000, 0.85), 'recomendacao', ctxLeitura()); return { lido, foto: await fotoParaEnviar(arq) }; }, erroLeitura: mensagemErro
+});
 
 // ---------------- Utilidades da leitura e das operações ----------------
 const dataOk = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : '');
@@ -1381,6 +1394,9 @@ async function lerCadernoOperacao(o) {
 function lancarDaOperacao(id, novo = {}) {
   const o0 = S.oper.find((x) => x.id === id); if (!o0) return;
   const o = { ...o0, ...novo };
+  const rec = REC.doTalhao(o.talhao)[0];
+  if (rec && confirm(`Há recomendação para o ${o.talhao} (${rec.titulo || dataBR(rec.data)}). Usar os produtos dela?`))
+    return REC.concluir(rec.id, { id, data: o.inicio.slice(0, 10), maquina: o.maquina, obs: [`Início ${dataHoraBR(o.inicio)}`, o.fim ? `fim ${dataHoraBR(o.fim)} (${duracaoTxt(o.inicio, o.fim)})` : '', o.justificativa ? 'motivo: ' + o.justificativa : '', o.obsInicio].filter(Boolean).join(' · ') });
   if (o.fotoCadernoId && S.online && !novo.manual && confirm('Há foto do caderno nesta aplicação. Ler a foto para preencher os produtos?\n(CANCELAR = digitar)')) return lerCadernoOperacao({ ...o, id });
   const obs = [`Início ${dataHoraBR(o.inicio)}`, o.fim ? `fim ${dataHoraBR(o.fim)} (${duracaoTxt(o.inicio, o.fim)})` : '', o.justificativa ? 'motivo: ' + o.justificativa : '', o.obsInicio].filter(Boolean).join(' · ');
   formAplicacao({ titulo: 'Produtos aplicados – ' + o.talhao, operacaoId: id, data: o.inicio.slice(0, 10), talhao: o.talhao, area: Number(o.area) || 0, maquina: o.maquina, operador: o.operador, obs, itens: [], comp: o.fotoCadernoId ? { fotoId: o.fotoCadernoId } : undefined });
@@ -1747,6 +1763,7 @@ async function excluirAplic(id, ok = false) {
   b.delete(doc(db, 'aplicacoes', id));
   S.movs.filter((m) => m.aplicacaoId === id).forEach((m) => b.delete(doc(db, 'movimentos', m.id)));
   (a.itens || []).forEach((it) => { if (prodPorId(it.produtoId)) b.update(doc(db, 'produtos', it.produtoId), { qtd: increment(it.consumo), atualizadoEm: serverTimestamp() }); });
+  REC.reabrir(b, a);
   gravar(b, 'Aplicação excluída e estoque devolvido');
 }
 function excluirComb(id) {
@@ -1781,6 +1798,7 @@ async function importar() {
 
 // ---------------- Eventos ----------------
 function ligarEventos() {
+  REC.ligar($app);
   $app.querySelectorAll('[data-aba]').forEach((b) => b.onclick = () => irPara(b.dataset.aba));
   $app.querySelectorAll('[data-ir]').forEach((b) => b.onclick = () => irPara(b.dataset.ir));
   $app.querySelectorAll('[data-rolar]').forEach((b) => b.onclick = () => document.getElementById(b.dataset.rolar)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));

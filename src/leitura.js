@@ -74,6 +74,25 @@ CATÁLOGO JÁ CADASTRADO (id | nome | unidade | marca | ativo):
 ${catalogo(ctx.produtos)}`;
 }
 
+function promptRecomendacao(ctx) {
+  return `Você lê a IMAGEM de uma RECOMENDAÇÃO TÉCNICA de aplicação (modelo da AgroSatur Consultoria ou parecido) de uma fazenda no Brasil.
+Responda SOMENTE com um JSON válido, sem texto antes ou depois, neste formato:
+{"titulo":"nome da aplicação, ex.: 2ª Aplicação de Fungicida","estagio":"estágio da cultura ou vazio","data":"AAAA-MM-DD ou vazio","vazao":número L/ha ou null,"tanque":litros do tanque ou null,"obs":"orientações específicas desta aplicação, ou vazio","talhoes":[{"nome":"nome EXATAMENTE como na lista, ou o texto lido se não houver","area":hectares ou null,"data":"AAAA-MM-DD só se o lote tiver data própria, senão vazio"}],"itens":[{"descricao":"produto como escrito","produtoId":"id do catálogo ou null","dose":número da coluna DOSE / ha exatamente como escrito,"unidade":"mL, L, g, kg ou doses, como escrito"}]}
+
+Regras:
+- Use SÓ a coluna de dose por hectare. Não use as colunas de tanque cheio, último tanque, total, quantidades por talhão nem o teste de garrafa.
+- NÃO converta a unidade da dose. Mantenha os itens na ordem de mistura da tabela. "Volume de calda" não é produto.
+- Em "obs" não repita o texto padrão (metade da água, um produto por vez, tanques cheios, não deixar calda parada, vento, temperatura, chuva).
+- Escolha o produto no CATÁLOGO pelo nome comercial (ignore marca, maiúsculas e acentos). Sem correspondente claro: null.
+- Ano: se a data não tiver ano, use ${ctx.ano}. Não invente valores.
+
+TALHÕES (nome | área ha):
+${ctx.talhoes.map((t) => `${t.nome} | ${t.area}`).join('\n')}
+
+CATÁLOGO (id | nome | unidade | marca | ativo):
+${catalogo(ctx.produtos)}`;
+}
+
 function extrairJSON(txt) {
   const t = String(txt || '').replace(/```json|```/g, '').trim();
   const i = t.indexOf('{'); const f = t.lastIndexOf('}');
@@ -96,7 +115,7 @@ export function mensagemErro(e) {
 export async function lerFoto(app, dataUrl, tipo, ctx) {
   if (!ai) ai = getAI(app, { backend: new GoogleAIBackend() });
   const base64 = dataUrl.split(',')[1];
-  const texto = tipo === 'caderno' ? promptCaderno(ctx) : tipo === 'produto' ? promptProduto(ctx) : promptNota(ctx);
+  const texto = tipo === 'recomendacao' ? promptRecomendacao(ctx) : tipo === 'caderno' ? promptCaderno(ctx) : tipo === 'produto' ? promptProduto(ctx) : promptNota(ctx);
   const partes = [{ text: texto }, { inlineData: { mimeType: 'image/jpeg', data: base64 } }];
   let ultimoErro;
   for (const nome of MODELOS) {

@@ -240,3 +240,25 @@ label.check input { width: auto; }
 /* Foto guardada esperando leitura */
 .linha .ler-foto { margin: 0; padding: 11px 14px; flex: none; }
 .espera-net { flex: none; color: #8a6300 !important; }
+
+/* Recomendações: aplicações a fazer */
+.rec { border-top: 1px solid var(--borda); }
+.rec-cab { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 0; background: none; padding: 12px 0; text-align: left; color: var(--texto); }
+.rec-cab b { display: block; font-size: 16px; } .rec-cab small { display: block; font-size: 12px; } .rec-cab span > small { color: var(--cinza); } .rec-cab .tag { flex: none; } .rec-cab .tag small { color: inherit; }
+.rec-cab i, .rec-falta { color: #c62828; font-style: normal; font-weight: 600; }
+.rec-corpo { padding: 0 0 12px; }
+.rec-tab { width: 100%; border-collapse: collapse; font-size: 14px; }
+.rec-tab th { text-align: left; font-size: 12px; color: var(--cinza); font-weight: 600; padding: 4px 0; }
+.rec-tab td { border-top: 1px solid #f0f3ee; padding: 7px 0; vertical-align: top; } .rec-tab td small { display: block; font-size: 12px; }
+.rec-tab th + th, .rec-tab td + td { text-align: right; padding-left: 10px; white-space: nowrap; }
+.rec-obs { background: #fff8e1; border-radius: 10px; padding: 10px; font-size: 14px; margin: 10px 0; white-space: pre-line; }
+.rec-corpo .btn.largo { font-size: 17px; padding: 15px; }
+.rec-adm { display: flex; gap: 8px; } .rec-adm .mini { margin: 0; padding: 9px 12px; }
+.rec-data { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0; font-size: 15px; } .rec-data input { width: 165px; flex: none; }
+.rec-est { background: #f3f6f1; border-radius: 12px; padding: 12px; margin: 14px 0 4px; } .rec-est.bom { background: #eef7e8; } .rec-est.ruim { background: #fdf0ee; }
+.rec-est > small { display: block; color: var(--cinza); font-size: 12px; } .rec-est .linha { border-color: rgba(0,0,0,.07); }
+.modal label textarea { font: inherit; width: 100%; margin-top: 4px; padding: 11px 12px; border: 1px solid var(--borda); border-radius: 10px; color: var(--texto); }
+.btn.rec-concluir { font-size: 17px; padding: 15px; }
+.item-aplic.com-un { grid-template-columns: 1fr 74px 70px; } .item-aplic.com-un select[name^="u"] { padding-left: 8px; padding-right: 4px; }
+.item-aplic.com-un .cons { display: flex; align-items: center; justify-content: space-between; min-height: 30px; margin: 0; }
+.rec-prev { display: block; width: 100%; border: 1px solid var(--borda); border-radius: 8px; }
